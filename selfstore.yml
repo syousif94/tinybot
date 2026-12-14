@@ -1,0 +1,9 @@
+# https://syousif94.github.io/SelfStore/docs.html#selfstore-yml
+version: 1
+branches: ["*"]
+
+apps:
+  - name: TinyBot
+    project: ios/TinyBot.xcodeproj
+    scheme: TinyBot
+    platform: ios

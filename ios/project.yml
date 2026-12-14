@@ -1,0 +1,105 @@
+name: TinyBot
+
+options:
+  deploymentTarget:
+    iOS: "26.1"
+  developmentLanguage: en
+
+packages:
+  ZIPFoundation:
+    url: https://github.com/weichsel/ZIPFoundation.git
+    majorVersion: 0.9.20
+  WebRTC:
+    url: https://github.com/stasel/WebRTC.git
+    majorVersion: 147.0.0
+  iroh-ffi:
+    url: https://github.com/n0-computer/iroh-ffi
+    majorVersion: 1.1.0
+  GLTFKit2:
+    url: https://github.com/warrenm/GLTFKit2
+    majorVersion: 0.5.15
+  CollisionQueries:
+    path: CollisionQueries
+
+settings:
+  base:
+    DEVELOPMENT_TEAM: 5E7D5R7C83
+    IPHONEOS_DEPLOYMENT_TARGET: "26.1"
+    SDKROOT: iphoneos
+    CLANG_CXX_LANGUAGE_STANDARD: gnu++20
+    GCC_C_LANGUAGE_STANDARD: gnu17
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    LOCALIZATION_PREFERS_STRING_CATALOGS: YES
+    STRING_CATALOG_GENERATE_SYMBOLS: YES
+    ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS: YES
+    MTL_FAST_MATH: YES
+  configs:
+    Debug:
+      MTL_ENABLE_DEBUG_INFO: INCLUDE_SOURCE
+    Release:
+      MTL_ENABLE_DEBUG_INFO: NO
+      SWIFT_COMPILATION_MODE: wholemodule
+
+targets:
+  TinyBot:
+    type: application
+    platform: iOS
+    # Shared scheme required for SelfStore builds.
+    scheme: {}
+    sources:
+      # Synced folder: new files are picked up without regenerating.
+      - path: RoboCar
+        name: RoboCar
+        type: syncedFolder
+        excludes:
+          - Info.plist
+          - Info-Catalyst.plist
+    dependencies:
+      - package: ZIPFoundation
+      - package: CollisionQueries
+        product: RobotCollisionQueries
+      - package: WebRTC
+      - package: iroh-ffi
+        product: IrohLib
+      - package: GLTFKit2
+    settings:
+      base:
+        PRODUCT_NAME: TinyBot
+        PRODUCT_BUNDLE_IDENTIFIER: me.syousif.RoboCar
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: 1
+        CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_ENTITLEMENTS: RoboCar/RoboCar.entitlements
+        "CODE_SIGN_ENTITLEMENTS[sdk=macosx*]": RoboCar/RoboCar-Catalyst.entitlements
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_FILE: RoboCar/Info.plist
+        "INFOPLIST_FILE[sdk=macosx*]": RoboCar/Info-Catalyst.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: RoboController
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        INFOPLIST_KEY_CFBundleDisplayName: TinyBot
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.navigation
+        INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription: TinyBot uses Bluetooth to connect to the ESP32 motor controller.
+        INFOPLIST_KEY_NSBonjourServices: _robocar-remote._tcp _robocar-remote._udp
+        INFOPLIST_KEY_NSCameraUsageDescription: Camera access is required for AR and LiDAR scanning to visualize your environment.
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: TinyBot uses the local network to discover nearby robot hosts and share remote control, camera preview, and map data.
+        INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: Used to show true compass north on the map.
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: TinyBot uses the microphone for voice commands to control the robot.
+        INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: TinyBot uses speech recognition to understand voice commands for driving the robot.
+        INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents: YES
+        INFOPLIST_KEY_UILaunchStoryboardName: LaunchScreen
+        INFOPLIST_KEY_UIMainStoryboardFile: Main
+        INFOPLIST_KEY_UIRequiredDeviceCapabilities: arkit
+        INFOPLIST_KEY_UIStatusBarHidden: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown
+        LD_RUNPATH_SEARCH_PATHS: ["$(inherited)", "@executable_path/Frameworks"]
+        SUPPORTED_PLATFORMS: iphoneos iphonesimulator
+        SUPPORTS_MACCATALYST: YES
+        SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
+        SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD: NO
+        SWIFT_APPROACHABLE_CONCURRENCY: YES
+        SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+        SWIFT_EMIT_LOC_STRINGS: YES
+        SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY: YES
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1,2"

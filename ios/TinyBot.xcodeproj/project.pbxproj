@@ -1,0 +1,504 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		79A0B7F581B24B1825A901B1 /* ZIPFoundation in Frameworks */ = {isa = PBXBuildFile; productRef = 3FCEB5EDC9DC74DDA412010C /* ZIPFoundation */; };
+		7CCBE600A7DB83C7A006951C /* IrohLib in Frameworks */ = {isa = PBXBuildFile; productRef = 0A770E8C2EF2F9A43913A5D7 /* IrohLib */; };
+		83022E07B03047E9FE9AAA96 /* WebRTC in Frameworks */ = {isa = PBXBuildFile; productRef = E531456539CAA9479F381526 /* WebRTC */; };
+		B5CC8FC6D14A55A921701C2F /* GLTFKit2 in Frameworks */ = {isa = PBXBuildFile; productRef = 18169BF9AF5E4DF1F6372EC3 /* GLTFKit2 */; };
+		D54D317ED6C8787D5BF1A347 /* RobotCollisionQueries in Frameworks */ = {isa = PBXBuildFile; productRef = AF968DD253763087D375BF30 /* RobotCollisionQueries */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		AB8214604A612441663DFD7B /* TinyBot.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = TinyBot.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		D0A2E043307294BB4184B372 /* CollisionQueries */ = {isa = PBXFileReference; lastKnownFileType = folder; name = CollisionQueries; path = CollisionQueries; sourceTree = SOURCE_ROOT; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		BC29E10FCA03E5FF7675D8D4 /* PBXFileSystemSynchronizedBuildFileExceptionSet */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				"Info-Catalyst.plist",
+				Info.plist,
+			);
+			target = 70D488AB60AFC0BC004A9386 /* TinyBot */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		939D70AADDFD157EAB111408 /* RoboCar */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				BC29E10FCA03E5FF7675D8D4 /* PBXFileSystemSynchronizedBuildFileExceptionSet */,
+			);
+			explicitFileTypes = {
+			};
+			explicitFolders = (
+			);
+			name = RoboCar;
+			path = RoboCar;
+			sourceTree = "<group>";
+		};
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		E3A67F1DB6C51ACE1C6C5C5F /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				79A0B7F581B24B1825A901B1 /* ZIPFoundation in Frameworks */,
+				D54D317ED6C8787D5BF1A347 /* RobotCollisionQueries in Frameworks */,
+				83022E07B03047E9FE9AAA96 /* WebRTC in Frameworks */,
+				7CCBE600A7DB83C7A006951C /* IrohLib in Frameworks */,
+				B5CC8FC6D14A55A921701C2F /* GLTFKit2 in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		3083F19E2A22CA225B7266DF = {
+			isa = PBXGroup;
+			children = (
+				C43C45D913775B4713CA6F0E /* Packages */,
+				939D70AADDFD157EAB111408 /* RoboCar */,
+				D056863570977353B7F287C8 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		C43C45D913775B4713CA6F0E /* Packages */ = {
+			isa = PBXGroup;
+			children = (
+				D0A2E043307294BB4184B372 /* CollisionQueries */,
+			);
+			name = Packages;
+			sourceTree = "<group>";
+		};
+		D056863570977353B7F287C8 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				AB8214604A612441663DFD7B /* TinyBot.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		70D488AB60AFC0BC004A9386 /* TinyBot */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 3F6A4746DC6983590FDBD1F4 /* Build configuration list for PBXNativeTarget "TinyBot" */;
+			buildPhases = (
+				81B4D47B2A58F3FC92CC4D84 /* Sources */,
+				DD6A51A5AF4CD073E3871C6F /* Resources */,
+				E3A67F1DB6C51ACE1C6C5C5F /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				939D70AADDFD157EAB111408 /* RoboCar */,
+			);
+			name = TinyBot;
+			packageProductDependencies = (
+				3FCEB5EDC9DC74DDA412010C /* ZIPFoundation */,
+				AF968DD253763087D375BF30 /* RobotCollisionQueries */,
+				E531456539CAA9479F381526 /* WebRTC */,
+				0A770E8C2EF2F9A43913A5D7 /* IrohLib */,
+				18169BF9AF5E4DF1F6372EC3 /* GLTFKit2 */,
+			);
+			productName = TinyBot;
+			productReference = AB8214604A612441663DFD7B /* TinyBot.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		32707C39503ADEE08F8E4B30 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1430;
+				TargetAttributes = {
+					70D488AB60AFC0BC004A9386 = {
+						DevelopmentTeam = 5E7D5R7C83;
+						ProvisioningStyle = Automatic;
+					};
+				};
+			};
+			buildConfigurationList = 84637B4C30CCB3260EB35BD3 /* Build configuration list for PBXProject "TinyBot" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = 3083F19E2A22CA225B7266DF;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				25167D981B6451CDF3E1A67A /* XCRemoteSwiftPackageReference "GLTFKit2" */,
+				3517C57E13E8D4CC38BEA65B /* XCRemoteSwiftPackageReference "WebRTC" */,
+				D0649A71CBC59725F9E61A25 /* XCRemoteSwiftPackageReference "ZIPFoundation" */,
+				9E7354F89BC79D4954D9E880 /* XCRemoteSwiftPackageReference "iroh-ffi" */,
+				C051883CF88B38E224EBDF2D /* XCLocalSwiftPackageReference "CollisionQueries" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = D056863570977353B7F287C8 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				70D488AB60AFC0BC004A9386 /* TinyBot */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		DD6A51A5AF4CD073E3871C6F /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		81B4D47B2A58F3FC92CC4D84 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		24E2155705505A0B502D4F3E /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				DEVELOPMENT_TEAM = 5E7D5R7C83;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.1;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		3EF487B761358B0C74668AD3 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = RoboController;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = RoboCar/RoboCar.entitlements;
+				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "RoboCar/RoboCar-Catalyst.entitlements";
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = RoboCar/Info.plist;
+				"INFOPLIST_FILE[sdk=macosx*]" = "RoboCar/Info-Catalyst.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = TinyBot;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.navigation";
+				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "TinyBot uses Bluetooth to connect to the ESP32 motor controller.";
+				INFOPLIST_KEY_NSBonjourServices = "_robocar-remote._tcp _robocar-remote._udp";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Camera access is required for AR and LiDAR scanning to visualize your environment.";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "TinyBot uses the local network to discover nearby robot hosts and share remote control, camera preview, and map data.";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Used to show true compass north on the map.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "TinyBot uses the microphone for voice commands to control the robot.";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "TinyBot uses speech recognition to understand voice commands for driving the robot.";
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchStoryboardName = LaunchScreen;
+				INFOPLIST_KEY_UIMainStoryboardFile = Main;
+				INFOPLIST_KEY_UIRequiredDeviceCapabilities = arkit;
+				INFOPLIST_KEY_UIStatusBarHidden = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = me.syousif.RoboCar;
+				PRODUCT_NAME = TinyBot;
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = YES;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		6B4491680AAEADCF4A765E01 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = RoboController;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = RoboCar/RoboCar.entitlements;
+				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "RoboCar/RoboCar-Catalyst.entitlements";
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = RoboCar/Info.plist;
+				"INFOPLIST_FILE[sdk=macosx*]" = "RoboCar/Info-Catalyst.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = TinyBot;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.navigation";
+				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "TinyBot uses Bluetooth to connect to the ESP32 motor controller.";
+				INFOPLIST_KEY_NSBonjourServices = "_robocar-remote._tcp _robocar-remote._udp";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Camera access is required for AR and LiDAR scanning to visualize your environment.";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "TinyBot uses the local network to discover nearby robot hosts and share remote control, camera preview, and map data.";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Used to show true compass north on the map.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "TinyBot uses the microphone for voice commands to control the robot.";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "TinyBot uses speech recognition to understand voice commands for driving the robot.";
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchStoryboardName = LaunchScreen;
+				INFOPLIST_KEY_UIMainStoryboardFile = Main;
+				INFOPLIST_KEY_UIRequiredDeviceCapabilities = arkit;
+				INFOPLIST_KEY_UIStatusBarHidden = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = me.syousif.RoboCar;
+				PRODUCT_NAME = TinyBot;
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = YES;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		88C699AA0A58618D27F23711 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				DEVELOPMENT_TEAM = 5E7D5R7C83;
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.1;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		3F6A4746DC6983590FDBD1F4 /* Build configuration list for PBXNativeTarget "TinyBot" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				3EF487B761358B0C74668AD3 /* Debug */,
+				6B4491680AAEADCF4A765E01 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		84637B4C30CCB3260EB35BD3 /* Build configuration list for PBXProject "TinyBot" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				24E2155705505A0B502D4F3E /* Debug */,
+				88C699AA0A58618D27F23711 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		C051883CF88B38E224EBDF2D /* XCLocalSwiftPackageReference "CollisionQueries" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = CollisionQueries;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		25167D981B6451CDF3E1A67A /* XCRemoteSwiftPackageReference "GLTFKit2" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/warrenm/GLTFKit2";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 0.5.15;
+			};
+		};
+		3517C57E13E8D4CC38BEA65B /* XCRemoteSwiftPackageReference "WebRTC" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/stasel/WebRTC.git";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 147.0.0;
+			};
+		};
+		9E7354F89BC79D4954D9E880 /* XCRemoteSwiftPackageReference "iroh-ffi" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/n0-computer/iroh-ffi";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 1.1.0;
+			};
+		};
+		D0649A71CBC59725F9E61A25 /* XCRemoteSwiftPackageReference "ZIPFoundation" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/weichsel/ZIPFoundation.git";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 0.9.20;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		0A770E8C2EF2F9A43913A5D7 /* IrohLib */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 9E7354F89BC79D4954D9E880 /* XCRemoteSwiftPackageReference "iroh-ffi" */;
+			productName = IrohLib;
+		};
+		18169BF9AF5E4DF1F6372EC3 /* GLTFKit2 */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 25167D981B6451CDF3E1A67A /* XCRemoteSwiftPackageReference "GLTFKit2" */;
+			productName = GLTFKit2;
+		};
+		3FCEB5EDC9DC74DDA412010C /* ZIPFoundation */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = D0649A71CBC59725F9E61A25 /* XCRemoteSwiftPackageReference "ZIPFoundation" */;
+			productName = ZIPFoundation;
+		};
+		AF968DD253763087D375BF30 /* RobotCollisionQueries */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = RobotCollisionQueries;
+		};
+		E531456539CAA9479F381526 /* WebRTC */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 3517C57E13E8D4CC38BEA65B /* XCRemoteSwiftPackageReference "WebRTC" */;
+			productName = WebRTC;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 32707C39503ADEE08F8E4B30 /* Project object */;
+}
