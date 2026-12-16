@@ -1,4 +1,4 @@
-import { itemNames } from "./items";
+import { itemNames, orderNotes } from "./items";
 import { putContact, sendConfirmation, unsubscribedContacts } from "./resend";
 import { DAY, Env, hmac, MINUTE, randomToken, safeEqual, setSetting } from "./util";
 
@@ -11,22 +11,23 @@ export interface Subscriber {
   sent_at: number | null;
   sends: number;
   synced_at: number | null;
-  /** Pre-ordered item ids, comma-separated. */
+  /** Ordered items as item:colour ids, comma-separated. */
   items: string | null;
 }
 
-export const SELECT = "SELECT s.*, (SELECT group_concat(item) FROM preorders WHERE subscriber_id = s.id) AS items FROM subscribers s";
+export const SELECT = "SELECT s.*, (SELECT group_concat(item || coalesce(':' || color, '')) FROM preorders WHERE subscriber_id = s.id) AS items FROM subscribers s";
 
 const byId = (env: Env, id: string) => env.DB.prepare(`${SELECT} WHERE s.id = ?`).bind(id).first<Subscriber>();
 
-/** Adds an address and its pre-order, or restarts one that unsubscribed. Returns it if it's waiting for a confirmation. */
-export async function subscribe(env: Env, email: string, item: string | null): Promise<Subscriber | null> {
+/** Adds an address and its order, or restarts one that unsubscribed. Returns it if it's waiting for a confirmation. */
+export async function subscribe(env: Env, email: string, item: string | null, color: string | null): Promise<Subscriber | null> {
   await env.DB.prepare(
     `INSERT INTO subscribers (id, email, created_at) VALUES (?, ?, ?)
      ON CONFLICT (email) DO UPDATE SET status = 'pending', synced_at = NULL WHERE status = 'unsubscribed'`,
   ).bind(randomToken(), email, Date.now()).run();
   if (item) {
-    await env.DB.prepare("INSERT OR IGNORE INTO preorders (subscriber_id, item, created_at) SELECT id, ?, ? FROM subscribers WHERE email = ?").bind(item, Date.now(), email).run();
+    await env.DB.prepare(`INSERT INTO preorders (subscriber_id, item, color, created_at) SELECT id, ?, ?, ? FROM subscribers WHERE email = ?
+       ON CONFLICT (subscriber_id, item) DO UPDATE SET color = excluded.color WHERE excluded.color IS NOT NULL`).bind(item, color, Date.now(), email).run();
   }
   return env.DB.prepare(`${SELECT} WHERE s.email = ? AND s.status = 'pending'`).bind(email).first<Subscriber>();
 }
@@ -42,7 +43,7 @@ export async function confirmByEmail(env: Env, s: Subscriber) {
   ).bind(now, now - DAY, s.id, now - 10 * MINUTE).run();
   if (!claim.meta.changes) return;
   try {
-    await sendConfirmation(env, s.email, `${env.PUBLIC_URL}/confirm?id=${s.id}&t=${await hmac(env, "confirm:" + s.id)}`, itemNames(s.items));
+    await sendConfirmation(env, s.email, `${env.PUBLIC_URL}/confirm?id=${s.id}&t=${await hmac(env, "confirm:" + s.id)}`, itemNames(s.items), orderNotes(s.items));
   } catch (e) {
     // An address Resend rejects stays claimed. Anything else (key, limit, outage) is tried again.
     if ((e as { status?: number }).status !== 422) {

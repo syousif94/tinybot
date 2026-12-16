@@ -1,14 +1,14 @@
 // Page logic: scroll scenes, pointer/keyboard input, colours, thumbnails, UI state.
 var TB_COLORS={white:'#F2F2F2',graphite:'#3A3D42',red:'#E5484D',orange:'#F76B15',yellow:'#F5C518',green:'#30A46C',blue:'#0B6BF2',pink:'#FF5FA2'},TB_COLOR_NAMES={stock:'Stock grey',white:'White',graphite:'Graphite',red:'Red',orange:'Orange',yellow:'Yellow',green:'Green',blue:'Blue',pink:'Pink',mix:'Mix and match',silver:'Silver metallic'};
-// What can be pre-ordered. The ids are checked against src/items.ts by the tests.
+// What can be ordered. The ids, and the colours', are checked against src/items.ts by the tests.
 var TB_ITEMS=[
   {id:'bot',thumb:'bot',name:'Fully assembled',about:'Ready to run',price:'$899'},
   {id:'base',thumb:'base',name:'tinybase',about:'The base on its own, assembled',price:'$159'},
   {id:'spine',thumb:'spine',name:'tinyspine',about:'Lift, clavicle and neck',price:'$69'},
-  {id:'head',thumb:'head',name:'tinyhead',about:'With Orbbec 336 and Orange Pi Zero 3W',price:'$500'},
+  {id:'head',thumb:'head',name:'tinyhead',about:'With Orbbec 336 and Orange Pi Zero 3W',price:'$499'},
   {id:'arm',thumb:'arm',name:'tinyarm',about:'One arm and gripper',price:'$114 each'},
-  {id:'parts',thumb:'none',name:'All the parts',about:'38 parts at $3 each. You build it',price:'$114'},
-  {id:'part',thumb:'none',name:'Replacement parts',about:'Any single part',price:'$3 each'}];
+  {id:'parts',thumb:'none',name:'3D printed parts kit',about:'38 printed parts only. Buy motors and hardware separately',price:'$114'},
+  {id:'part',thumb:'none',name:'Replacement parts',about:'Any single 3D printed part',price:'$3 each'}];
 // Hero figure, after Vitruvius. Arms out, the grippers reach the sides of a square; arms up, they reach a circle.
 // Both stand on the floor in the robot's front plane (z, in metres from its centre).
 var TB_VIT={z:0.155,r:0.403,half:0.345,tall:0.5435,out:{L1:1.05,L2:0,L3:0,R1:-1.05,R2:0,R3:0},up:{L1:1.05,L2:0,L3:-0.6,R1:-1.05,R2:0,R3:-0.6}};
@@ -216,14 +216,15 @@ class Component extends DCLogic {
       modes: ['auto', 'solid', 'wire', 'voxel'].map(function (m) { return { label: names[m], on: m === mode, off: m !== mode, pick: function () { self.setState({ mode: m, open: false }); } }; }),
       tabs: tabs.map(function (x, k) { return { label: x.label, on: k === tab, off: k !== tab, pick: function () { self.setState({ tab: k }); } }; }),
       tabTitle: cur.title, tabBtn: cur.btn, tabNote: cur.note, tabBtn2: cur.btn2 || '', hasBtn2: !!cur.btn2,
-      colorName: TB_COLOR_NAMES[st.color || 'stock'],
+      colorId: st.color || 'stock', colorName: TB_COLOR_NAMES[st.color || 'stock'],
       col: (function () { var o = {}, cur = st.color || 'stock'; Object.keys(TB_COLOR_NAMES).forEach(function (k) { o[k] = { on: k === cur, pick: function () { if (k === 'mix') self.ui.mixSeed = (self.ui.mixSeed || 3) + 5; self.setState({ color: k }); } }; }); return o; })(),
       item: TB_ITEMS.filter(function (x) { return x.id === (st.item || 'bot'); })[0],
       itemsOpen: !!st.items, itemsToggle: function () { self.setState({ items: !(self.state || {}).items }); },
       items: TB_ITEMS.map(function (x) { return Object.assign({ on: x.id === (st.item || 'bot'), pick: function () { self.setState({ item: x.id, items: false }); document.querySelector('.tb-pick').focus(); } }, x); }),
-      pre: (function () { // every Pre-order button leads to the form, with its item chosen
+      pre: (function () { // every Order button leads to the form, with its item chosen
         var o = {}, go = function (id) { return function (e) { e.preventDefault(); self.setState(id ? { item: id, items: false, copen: false } : { items: false, copen: false });
-          document.getElementById('preorder').scrollIntoView({ block: 'center', behavior: self.still ? 'auto' : 'smooth' }); document.getElementById('tb-email').focus({ preventScroll: true }); }; };
+          var mail = document.getElementById('tb-email'), y = mail.getBoundingClientRect().bottom + window.scrollY, ih = window.innerHeight; // the top of the page if the form shows there
+          window.scrollTo({ top: y < ih - 60 ? 0 : y - ih / 2, behavior: self.still ? 'auto' : 'smooth' }); mail.focus({ preventScroll: true }); }; };
         TB_ITEMS.forEach(function (x) { o[x.id] = go(x.id); }); o.go = go(null); return o; })(),
       parts: ['base', 'spine', 'clav', 'head', 'arm', 'grip'].map(function (k) { return { label: parts[k][0], on: k === part, off: k !== part, pick: function () { self.setState({ part: k }); } }; }),
       partName: parts[part][0], partText: parts[part][1]

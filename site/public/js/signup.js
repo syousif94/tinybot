@@ -1,4 +1,4 @@
-// Pre-order form in the hero. Without JavaScript it posts and shows a page instead.
+// Order form in the hero. Without JavaScript it posts and shows a page instead.
 (function () {
   var form = document.querySelector('[data-tb-signup]');
   if (!form || !window.fetch) return;
@@ -6,7 +6,7 @@
   form.addEventListener('submit', function (e) {
     e.preventDefault();
     if (busy) return;
-    busy = true; button.style.opacity = '0.6'; note.textContent = 'Saving your pre-order…';
+    busy = true; button.style.opacity = '0.6'; note.textContent = 'Saving your order…';
     fetch(form.action, { method: 'POST', body: new FormData(form), headers: { accept: 'application/json' } })
       .then(function (r) { return r.json(); })
       .then(function (r) { note.textContent = r.message; if (r.ok) form.reset(); })

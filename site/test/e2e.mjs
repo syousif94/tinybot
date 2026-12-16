@@ -55,7 +55,7 @@ async function stop() {
 }
 
 const post = (path, fields, headers = {}) => fetch(BASE + path, { method: "POST", redirect: "manual", body: new URLSearchParams(fields), headers: { origin: BASE, ...headers } });
-const join_ = (email, extra = {}) => post("/api/preorder", { item: "bot", email, ...extra }, { accept: "application/json" });
+const join_ = (email, extra = {}) => post("/api/preorder", { item: "bot", color: "stock", email, ...extra }, { accept: "application/json" });
 const cron = () => fetch(BASE + "/__scheduled?cron=*/15+*+*+*+*");
 const mailTo = (to, n = 1) => until(`email ${n} to ${to}`, () => mails.filter((m) => m.to[0] === to)[n - 1]);
 const status = (email) => sql(`SELECT status FROM subscribers WHERE email = '${email}'`)[0]?.status;
@@ -89,7 +89,9 @@ try {
   // Every item the page offers is one the Worker knows.
   const icon = await fetch(BASE + "/assets/icon.png"); assert.equal((await icon.arrayBuffer()).byteLength, statSync("public/assets/icon.png").size);
   const ids = (file, re) => [...readFileSync(file, "utf8").matchAll(re)].map((m) => m[1]).sort().join();
-  assert.equal(ids("public/js/app.js", /\{id:'(\w+)',thumb/g), ids("src/items.ts", /^  (\w+): "/gm));
+  assert.equal(ids("public/js/app.js", /\{id:'(\w+)',thumb/g), ids("src/items.ts", /^  (\w+): "[^"]+",$/gm));
+  const colors = (file, re) => [...re.exec(readFileSync(file, "utf8"))[1].matchAll(/(\w+): ?['"]([^'"]+)/g)].map((m) => m[1] + m[2]).sort().join();
+  assert.equal(colors("public/js/app.js", /TB_COLOR_NAMES=\{([^}]+)/), colors("src/items.ts", /COLORS[^{]+\{([^}]+)/));
 
   // Signing up
   assert.equal((await join_("not an email")).status, 400);
@@ -97,9 +99,10 @@ try {
   assert.equal(status("bot@example.com"), undefined, "bots aren't stored");
   assert.equal((await post("/api/preorder", { email: "x@example.com" }, { origin: "https://evil.example" })).status, 403);
   await join_(" Ann@Example.com "); const mail = await mailTo("ann@example.com");
-  await join_("ann@example.com", { item: "arm" }); await sleep(400);
+  await join_("ann@example.com", { item: "arm", color: "red" }); await join_("ann@example.com", { item: "arm", color: "blue" }); await join_("ann@example.com", { item: "parts", color: "pink" }); await sleep(400);
   assert.equal((await join_("ann@example.com", { item: "yacht" })).status, 400);
-  assert.match(mail.text, /Fully assembled/);
+  assert.equal((await join_("ann@example.com", { color: "plaid" })).status, 400);
+  assert.match(mail.text, /Fully assembled \(Stock grey\)/); assert.match(mail.text, /1–4 weeks/); assert.doesNotMatch(mail.text, /parts kit is only/);
   assert.equal(mails.filter((m) => m.to[0] === "ann@example.com").length, 1, "signing up twice doesn't send twice");
 
   // Confirming: opening the link isn't enough, pressing the button is.
@@ -108,7 +111,7 @@ try {
   assert.equal(status("ann@example.com"), "pending");
   assert.equal((await post("/confirm", { ...q, t: q.t.replace(/./, (c) => (c === "0" ? "1" : "0")) })).status, 400);
   down = true; // Resend is out: the confirmation still counts and is synced later
-  assert.equal((await post("/confirm", q)).status, 200);
+  const confirmed = await post("/confirm", q); assert.equal(confirmed.status, 200); assert.match(await confirmed.text(), /parts kit is only the 3D printed parts/);
   assert.equal(status("ann@example.com"), "confirmed");
   await sleep(400); down = false;
   await cron(); await until("contact", () => contacts.get("ann@example.com")?.segments.includes("seg1"));
@@ -137,9 +140,9 @@ try {
 
   // The list
   const list = await (await fetch(BASE + "/admin", { headers: { cookie } })).text();
-  assert.match(list, /2 pre-orders</); assert.match(list, /Fully assembled, tinyarm|tinyarm, Fully assembled/); assert.match(list, /<dt>tinyarm<\/dt><dd>1</); assert.match(list, /ann@example\.com/); assert.match(list, /early@example\.com/); assert.doesNotMatch(list, /class="note"/);
+  assert.match(list, /3 orders</); assert.match(list, /Fully assembled \(Stock grey\)/); assert.match(list, /tinyarm \(Blue\)/); assert.match(list, /3D printed parts kit \(Pink\)/); assert.match(list, /<dt>tinyarm<\/dt><dd>1</); assert.match(list, /ann@example\.com/); assert.match(list, /early@example\.com/); assert.doesNotMatch(list, /class="note"/);
   await join_("=cmd@example.com");
-  assert.match(await (await fetch(BASE + "/admin/subscribers.csv", { headers: { cookie } })).text(), /"'=cmd@example\.com","Fully assembled",pending/);
+  assert.match(await (await fetch(BASE + "/admin/subscribers.csv", { headers: { cookie } })).text(), /"'=cmd@example\.com","Fully assembled \(Stock grey\)",pending/);
 
   // Unsubscribing through a Resend broadcast comes back, and signing up again undoes it.
   contacts.get("ann@example.com").unsubscribed = true;

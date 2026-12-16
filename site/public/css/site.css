@@ -15,14 +15,15 @@ a:focus-visible,button:focus-visible{outline:3px solid #0071E3;outline-offset:2p
 sc-if,sc-for{display:contents}
 sc-if[hidden]{display:none}
 
-/* Header: the icon stays; its name makes way for the pill, which js/app.js shows halfway to the second section */
-.tb-home{pointer-events:auto;display:flex;align-items:center;gap:10px;border-radius:12px;text-decoration:none;font-size:18px;font-weight:600;letter-spacing:-0.02em}
+/* Halfway to the second section, js/app.js adds tb-scrolled: glass fades in behind the icon and name, and the order pill rises at the bottom */
+.tb-home{position:relative;isolation:isolate;pointer-events:auto;display:flex;align-items:center;gap:10px;border-radius:12px;text-decoration:none;font-size:18px;font-weight:600;letter-spacing:-0.02em}
 .tb-home img{display:block;width:44px;height:44px;border-radius:22.5%;background:#3B8EF5}
-.tb-word{transition:opacity 0.25s}.tb-scrolled .tb-word{opacity:0}
-.tb-pill{opacity:0;visibility:hidden;transform:translateY(-10px);transition:opacity 0.25s,transform 0.25s,visibility 0.25s,background 0.3s,color 0.3s,border-color 0.3s!important}
+.tb-home::before{content:'';position:absolute;z-index:-1;inset:-6px -18px -6px -8px;border-radius:980px;box-sizing:border-box;border:1px solid var(--tb-edge);background:var(--tb-glass);-webkit-backdrop-filter:blur(26px) saturate(190%);backdrop-filter:blur(26px) saturate(190%);box-shadow:0 14px 44px rgba(0,0,0,0.16);opacity:0;transition:opacity 0.25s}
+.tb-scrolled .tb-home::before{opacity:1}
+.tb-pill{position:fixed;left:0;right:0;bottom:16px;margin:0 auto;width:fit-content;max-width:calc(100% - 32px);opacity:0;visibility:hidden;transform:translateY(10px);transition:opacity 0.25s,transform 0.25s,visibility 0.25s,background 0.3s,color 0.3s,border-color 0.3s}
 .tb-scrolled .tb-pill{opacity:1;visibility:visible;transform:none}
-@media (prefers-reduced-motion:reduce){.tb-pill,.tb-word{transition:none!important}}
-/* Pre-order form */
+@media (prefers-reduced-motion:reduce){.tb-pill,.tb-home::before{transition:none}}
+/* Order form */
 .tb-field{box-sizing:border-box;width:100%;border:1px solid var(--tb-edge);background:var(--tb-glass);-webkit-backdrop-filter:blur(26px) saturate(190%);backdrop-filter:blur(26px) saturate(190%);box-shadow:0 0 0 1px rgba(0,0,0,0.12),0 14px 44px rgba(0,0,0,0.1)}
 .tb-pick{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:60px;padding:8px 18px;border-radius:30px;color:var(--tb-ink);font:400 17px -apple-system,BlinkMacSystemFont,'Inter',sans-serif;text-align:left;cursor:pointer}
 .tb-mail{display:flex;gap:4px;padding:4px;border-radius:980px}

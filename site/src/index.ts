@@ -1,5 +1,5 @@
 import files from "virtual:assets";
-import { ITEMS, itemNames } from "./items";
+import { COLORS, ITEMS, itemNames, orderNotes } from "./items";
 import { confirm, confirmByEmail, findByLink, maintain, SELECT, subscribe, Subscriber, syncContact, tracked } from "./list";
 import { codePage, confirmPage, listPage, loginPage, message } from "./pages";
 import { sendCode } from "./resend";
@@ -34,14 +34,16 @@ async function preorder(req: Request, env: Env, ctx: ExecutionContext): Promise<
     wantsJson ? Response.json({ ok: status === 200, message: text }, { status }) : message(title, text, status);
   const form = await req.formData();
   // Same words whether or not the address is known already.
-  const done = () => reply(200, "Pre-order saved", "Pre-order saved. If your email is new to us, we'll send you a link to confirm it.");
+  const done = () => reply(200, "Order saved", "Order saved. If your email is new to us, we'll send you a link to confirm it.");
   if (form.get("website")) return done(); // a hidden field only bots fill in
   const email = cleanEmail(form.get("email"));
   if (!email) return reply(400, "Check the address", "Enter a valid email address.");
   const item = String(form.get("item") || "") || null;
   if (item && !Object.hasOwn(ITEMS, item)) return reply(400, "Choose an item", "That item isn't available. Choose another.");
+  const color = String(form.get("color") || "") || null;
+  if (color && !Object.hasOwn(COLORS, color)) return reply(400, "Choose a color", "That color isn't available. Choose another.");
   if (!(await allow(env, "signup", ip(req), 10, HOUR))) return reply(429, "Too many tries", "Too many tries. Wait an hour and try again.");
-  const pending = await subscribe(env, email, item);
+  const pending = await subscribe(env, email, item, color);
   if (pending && env.RESEND_API_KEY) ctx.waitUntil(tracked(env, () => confirmByEmail(env, pending)));
   return done();
 }
@@ -108,8 +110,8 @@ async function csv(env: Env): Promise<Response> {
   // A leading ' stops spreadsheets from running an address as a formula.
   const cell = (s: string) => `"${(/^[=+\-@]/.test(s) ? "'" + s : s).replace(/"/g, '""')}"`;
   const lines = results.map((s) => [cell(s.email), cell(itemNames(s.items)), s.status, iso(s.created_at), iso(s.confirmed_at)].join(","));
-  return new Response(["email,preordered,status,signed_up,confirmed", ...lines].join("\r\n") + "\r\n", {
-    headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": 'attachment; filename="tinybot-preorders.csv"', "cache-control": "no-store" },
+  return new Response(["email,ordered,status,signed_up,confirmed", ...lines].join("\r\n") + "\r\n", {
+    headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": 'attachment; filename="tinybot-orders.csv"', "cache-control": "no-store" },
   });
 }
 
@@ -126,7 +128,7 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
       if (!s) return message("This link doesn't work", "Sign up again on the home page to get a new one.", 400);
       await confirm(env, s.id);
       if (env.RESEND_API_KEY) ctx.waitUntil(tracked(env, () => syncContact(env, s.id)));
-      return message(s.items ? "Your pre-order is in" : "You're on the list", s.items ? `${itemNames(s.items)}. We'll email you when it's ready.` : "We'll email you when there's tinybot news.");
+      return message(s.items ? "Your order is in" : "You're on the list", s.items ? `${itemNames(s.items)}. We'll email you about payment and delivery. ${orderNotes(s.items)}` : "We'll email you when there's tinybot news.");
     }
     if (path === "/admin/login") return startLogin(req, env, ctx);
     if (path === "/admin/code") return finishLogin(req, env);
