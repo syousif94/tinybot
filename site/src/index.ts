@@ -1,6 +1,7 @@
 import files from "virtual:assets";
 import { COLORS, ITEMS, itemNames, orderNotes } from "./items";
 import { confirm, confirmByEmail, findByLink, maintain, SELECT, subscribe, Subscriber, syncContact, tracked } from "./list";
+import { checkout, lineNames, Order, readLines, reserve, settleById } from "./orders";
 import { codePage, confirmPage, listPage, loginPage, message } from "./pages";
 import { sendCode } from "./resend";
 import { allow, cleanEmail, DAY, Env, getSetting, hmac, HOUR, isAdmin, MINUTE, randomCode, randomToken, safeEqual } from "./util";
@@ -48,6 +49,18 @@ async function preorder(req: Request, env: Env, ctx: ExecutionContext): Promise<
   return done();
 }
 
+async function cart(req: Request, env: Env): Promise<Response> {
+  const reply = (status: number, body: object) => Response.json(body, { status, headers: { "cache-control": "no-store" } });
+  const form = await req.formData(), lines = readLines(form.get("lines"));
+  if (typeof lines === "string") return reply(400, { ok: false, message: lines });
+  const email = cleanEmail(form.get("email"));
+  if (!env.STRIPE_SECRET_KEY && !email) return reply(400, { ok: false, message: "Enter a valid email address." });
+  if (!(await allow(env, "cart", ip(req), 20, HOUR))) return reply(429, { ok: false, message: "Too many tries. Wait an hour and try again." });
+  if (env.STRIPE_SECRET_KEY) return reply(200, { ok: true, url: await checkout(env, lines) });
+  await reserve(env, lines, email!);
+  return reply(200, { ok: true });
+}
+
 async function startLogin(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   const email = cleanEmail((await req.formData()).get("email"));
   if (!email) return loginPage("Enter a valid email address.", 400);
@@ -93,15 +106,19 @@ async function signedIn(req: Request, env: Env): Promise<boolean> {
 }
 
 async function showList(env: Env): Promise<Response> {
-  const [rows, counts, items] = await Promise.all([
+  const [rows, counts, items, orders] = await Promise.all([
     env.DB.prepare(`${SELECT} ORDER BY s.created_at DESC LIMIT 500`).all<Subscriber>(),
     env.DB.prepare("SELECT status, COUNT(*) AS n FROM subscribers GROUP BY status").all<{ status: string; n: number }>(),
     env.DB.prepare("SELECT item, COUNT(*) AS n FROM preorders p JOIN subscribers s ON s.id = p.subscriber_id WHERE s.status = 'confirmed' GROUP BY item").all<{ item: string; n: number }>(),
+    env.DB.prepare("SELECT * FROM orders WHERE status != 'checkout' ORDER BY created_at DESC LIMIT 500").all<Order>(),
   ]);
   const error = await getSetting(env, "resend_error");
+  const stripeError = await getSetting(env, "stripe_error");
+  const pay = !env.STRIPE_SECRET_KEY ? "Stripe isn't connected, so the cart saves orders without taking payment."
+    : stripeError ? `The last check with Stripe failed. It's retried every 15 minutes. ${stripeError}` : null;
   const note = !env.RESEND_API_KEY ? "Resend isn't connected, so no emails are going out. Signups are being kept."
     : error ? `The last request to Resend failed. It's retried every 15 minutes. ${error}` : null;
-  return listPage(rows.results, Object.fromEntries(counts.results.map((c) => [c.status, c.n])), Object.fromEntries(items.results.map((c) => [c.item, c.n])), note);
+  return listPage(rows.results, Object.fromEntries(counts.results.map((c) => [c.status, c.n])), Object.fromEntries(items.results.map((c) => [c.item, c.n])), orders.results, [pay, note].filter((x) => x !== null));
 }
 
 async function csv(env: Env): Promise<Response> {
@@ -115,6 +132,15 @@ async function csv(env: Env): Promise<Response> {
   });
 }
 
+async function ordersCsv(env: Env): Promise<Response> {
+  const { results } = await env.DB.prepare("SELECT * FROM orders WHERE status != 'checkout' ORDER BY created_at").all<Order>();
+  const cell = (s: string | null) => `"${(/^[=+\-@]/.test(s ?? "") ? "'" + s : s ?? "").replace(/"/g, '""')}"`;
+  const lines = results.map((o) => [new Date(o.created_at).toISOString(), o.status, (o.total / 100).toFixed(2), cell(lineNames(o.lines).join("; ")), cell(o.email), cell(o.name), cell(o.address)].join(","));
+  return new Response(["date,status,total,items,email,name,address", ...lines].join("\r\n") + "\r\n", {
+    headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": 'attachment; filename="tinybot-cart-orders.csv"', "cache-control": "no-store" },
+  });
+}
+
 async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   const url = new URL(req.url), path = url.pathname;
   if (req.method === "POST") {
@@ -122,6 +148,7 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
     const origin = req.headers.get("origin");
     if (origin !== new URL(env.PUBLIC_URL).origin && origin !== url.origin) return message("Request refused", "That form came from another site.", 403);
     if (path === "/api/preorder") return preorder(req, env, ctx);
+    if (path === "/api/cart") return cart(req, env);
     if (path === "/confirm") {
       const form = await req.formData();
       const s = await findByLink(env, String(form.get("id") ?? ""), String(form.get("t") ?? ""));
@@ -146,6 +173,14 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
     const s = await findByLink(env, id, t);
     return s ? confirmPage(s.email, itemNames(s.items), id, t) : message("This link doesn't work", "Sign up again on the home page to get a new one.", 400);
   }
+  // Tells the cart whether it takes payment or only an email address.
+  if (path === "/api/cart") return Response.json({ stripe: !!env.STRIPE_SECRET_KEY }, { headers: { "cache-control": "no-store" } });
+  if (path === "/ordered") {
+    // If Stripe can't be reached now, the cron job marks the order as paid.
+    if (env.STRIPE_SECRET_KEY) await settleById(env, url.searchParams.get("session") ?? "").catch((e) => console.error(e));
+    return redirect("/?cart=ordered");
+  }
+  if (path === "/admin/orders.csv") return (await signedIn(req, env)) ? ordersCsv(env) : redirect("/admin");
   if (path === "/admin") return (await signedIn(req, env)) ? showList(env) : loginPage();
   if (path === "/admin/subscribers.csv") return (await signedIn(req, env)) ? csv(env) : redirect("/admin");
   return asset(req, url);

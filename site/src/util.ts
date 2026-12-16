@@ -11,6 +11,10 @@ export interface Env {
   SECRETS_KEY: string;
   /** Needs full access: a sending-only key can't manage contacts. Until it's set, signups are kept and emailed later. */
   RESEND_API_KEY?: string;
+  /** Until it's set, the cart saves orders to be paid later. A restricted key needs Checkout Sessions: Write. */
+  STRIPE_SECRET_KEY?: string;
+  /** Only set by the tests. */
+  STRIPE_API_BASE?: string;
 }
 
 export const MINUTE = 60_000, HOUR = 60 * MINUTE, DAY = 24 * HOUR;

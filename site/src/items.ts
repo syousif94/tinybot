@@ -9,6 +9,9 @@ export const ITEMS: Record<string, string> = {
   part: "Replacement parts",
 };
 
+/** In cents. The tests check them against the page's. */
+export const PRICES: Record<string, number> = { bot: 89900, base: 15900, spine: 6900, head: 49900, arm: 11400, parts: 11400, part: 300 };
+
 /** The colours on the page (TB_COLOR_NAMES in public/js/app.js). */
 export const COLORS: Record<string, string> = {
   stock: "Stock grey", white: "White", graphite: "Graphite", red: "Red", orange: "Orange", yellow: "Yellow",

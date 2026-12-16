@@ -1,4 +1,5 @@
 import { itemNames, orderNotes } from "./items";
+import { settleAll } from "./orders";
 import { putContact, sendConfirmation, unsubscribedContacts } from "./resend";
 import { DAY, Env, hmac, MINUTE, randomToken, safeEqual, setSetting } from "./util";
 
@@ -68,18 +69,18 @@ export async function syncContact(env: Env, id: string) {
   await env.DB.prepare("UPDATE subscribers SET synced_at = ? WHERE id = ?").bind(Date.now(), id).run();
 }
 
-/** Runs a job against Resend and keeps its error, if any, for the admin page. */
-export async function tracked(env: Env, job: () => Promise<unknown>) {
+/** Runs a job against Resend or Stripe and keeps its error, if any, for the admin page. */
+export async function tracked(env: Env, job: () => Promise<unknown>, key = "resend_error") {
   try {
     await job();
-    await setSetting(env, "resend_error", null);
+    await setSetting(env, key, null);
   } catch (e) {
     console.error(e);
-    await setSetting(env, "resend_error", e instanceof Error ? e.message : String(e));
+    await setSetting(env, key, e instanceof Error ? e.message : String(e));
   }
 }
 
-/** Every 15 minutes: catch up on anything that hasn't reached Resend, then read back unsubscribes. */
+/** Every 15 minutes: catch up on payments and on anything that hasn't reached Resend, then read back unsubscribes. */
 export async function maintain(env: Env) {
   const now = Date.now();
   await env.DB.batch([
@@ -87,6 +88,7 @@ export async function maintain(env: Env) {
     env.DB.prepare("DELETE FROM logins WHERE expires_at < ?").bind(now),
     env.DB.prepare("DELETE FROM sessions WHERE expires_at < ?").bind(now),
   ]);
+  if (env.STRIPE_SECRET_KEY) await tracked(env, () => settleAll(env), "stripe_error");
   if (!env.RESEND_API_KEY) return;
   // Small batches: a Worker on the free plan gets 50 outgoing requests per run.
   await tracked(env, async () => {

@@ -1,5 +1,6 @@
 // Page logic: scroll scenes, pointer/keyboard input, colours, thumbnails, UI state.
 var TB_COLORS={white:'#F2F2F2',graphite:'#3A3D42',red:'#E5484D',orange:'#F76B15',yellow:'#F5C518',green:'#30A46C',blue:'#0B6BF2',pink:'#FF5FA2'},TB_COLOR_NAMES={stock:'Stock grey',white:'White',graphite:'Graphite',red:'Red',orange:'Orange',yellow:'Yellow',green:'Green',blue:'Blue',pink:'Pink',mix:'Mix and match',silver:'Silver metallic'};
+function tbSwatch(c){return c==='mix'?'conic-gradient(#E5484D, #F5C518, #30A46C, #0B6BF2, #FF5FA2, #E5484D)':c==='silver'?'linear-gradient(135deg, #F4F5F7 0%, #8E939B 45%, #E3E5E8 60%, #6F747C 100%)':TB_COLORS[c]||'#8A9096';}
 // What can be ordered. The ids, and the colours', are checked against src/items.ts by the tests.
 var TB_ITEMS=[
   {id:'bot',thumb:'bot',name:'Fully assembled',about:'Ready to run',price:'$899'},
@@ -22,11 +23,12 @@ class Component extends DCLogic {
     return { mode: 'solid', col: this.pal[id] };
   }
   thumbs() { // small renders of the whole robot and the base, in the chosen colour, for every buying option
-    var cvs = document.querySelectorAll('[data-tb-thumb]'), st = this.state || {}, key = (st.color || 'stock') + (this.ui.mixSeed || 0) + ':' + cvs.length; if (!cvs.length || key === this.thumbKey || !this.R) return; this.thumbKey = key;
-    var W = 480, H = 360, self = this, kinds = { bot: { target: [0, 0.29, 0], yaw: 0.6, pitch: 0.16, dist: 1.02 }, base: { target: [0, 0.05, 0], yaw: 0.7, pitch: 0.34, dist: 0.5, only: ['base'] }, spine: { target: [0, 0.22, -0.02], yaw: 0.6, pitch: 0.16, dist: 0.72, only: ['spine', 'clav'] }, head: { target: [0, 0.465, 0.01], yaw: 0.6, pitch: 0.12, dist: 0.36, only: ['head'] }, arm: { target: [0.125, 0.43, 0.06], yaw: 1.15, pitch: 0.2, dist: 0.74, only: ['armL', 'gripL'] } }, imgs = {};
-    Object.keys(kinds).forEach(function (k) { var q = kinds[k], px = tbGLFrame(self.R, self.bot2, tbCam(q, W, H), [{ px: 0, pz: 0, heading: 0, vals: { L3: -0.21, R3: -0.21, lift: -0.01 } }], { boxes: [], cyls: [] }, null, null, { target: { w: W, h: H, only: q.only || null }, paint: self.paint(st.color || 'stock') });
-      var tmp = document.createElement('canvas'); tmp.width = W; tmp.height = H; var id = new ImageData(W, H), y; for (y = 0; y < H; y++) id.data.set(px.subarray((H - 1 - y) * W * 4, (H - y) * W * 4), y * W * 4); tmp.getContext('2d').putImageData(id, 0, 0); imgs[k] = tmp; });
-    for (var i = 0; i < cvs.length; i++) { var cv = cvs[i], g = cv.getContext('2d'); g.clearRect(0, 0, cv.width, cv.height); if (cv.getAttribute('data-tb-thumb') === 'none') continue; g.imageSmoothingQuality = 'high'; g.drawImage(imgs[cv.getAttribute('data-tb-thumb')] || imgs.bot, 0, 0, cv.width, cv.height); }
+    var self = this, cvs = document.querySelectorAll('[data-tb-thumb]'), st = this.state || {}, want = function (c) { return c.getAttribute('data-tb-thumb') + (c.getAttribute('data-tb-paint') || st.color || 'stock') + (self.ui.mixSeed || 0); };
+    cvs = [].filter.call(cvs, function (c) { return c.tbDrawn !== want(c); }); if (!cvs.length || !this.R) return; // only the ones that changed
+    var W = 480, H = 360, kinds = { bot: { target: [0, 0.29, 0], yaw: 0.6, pitch: 0.16, dist: 1.02 }, base: { target: [0, 0.05, 0], yaw: 0.7, pitch: 0.34, dist: 0.5, only: ['base'] }, spine: { target: [0, 0.22, -0.02], yaw: 0.6, pitch: 0.16, dist: 0.72, only: ['spine', 'clav'] }, head: { target: [0, 0.465, 0.01], yaw: 0.6, pitch: 0.12, dist: 0.36, only: ['head'] }, arm: { target: [0.125, 0.43, 0.06], yaw: 1.15, pitch: 0.2, dist: 0.74, only: ['armL', 'gripL'] } }, imgs = {};
+    var draw = function (k, color) { if (imgs[k + color]) return imgs[k + color]; var q = kinds[k], px = tbGLFrame(self.R, self.bot2, tbCam(q, W, H), [{ px: 0, pz: 0, heading: 0, vals: { L3: -0.21, R3: -0.21, lift: -0.01 } }], { boxes: [], cyls: [] }, null, null, { target: { w: W, h: H, only: q.only || null }, paint: self.paint(color) });
+      var tmp = document.createElement('canvas'); tmp.width = W; tmp.height = H; var id = new ImageData(W, H), y; for (y = 0; y < H; y++) id.data.set(px.subarray((H - 1 - y) * W * 4, (H - y) * W * 4), y * W * 4); tmp.getContext('2d').putImageData(id, 0, 0); return imgs[k + color] = tmp; };
+    for (var i = 0; i < cvs.length; i++) { var cv = cvs[i], g = cv.getContext('2d'); cv.tbDrawn = want(cv); g.clearRect(0, 0, cv.width, cv.height); if (cv.getAttribute('data-tb-thumb') === 'none') continue; g.imageSmoothingQuality = 'high'; var kd = cv.getAttribute('data-tb-thumb'); g.drawImage(draw(kinds[kd] ? kd : 'bot', cv.getAttribute('data-tb-paint') || st.color || 'stock'), 0, 0, cv.width, cv.height); }
   }
   zone() { var u = this.ui; return u.u1 < 0.5 ? 'A' : (u.u2 >= 0.5 ? 'C' : (u.ex >= 0.5 ? 'X' : 'B')); }
   halt(msg) { var S = this.S; if (!S) return; this.ui.manualUntil = S.t + 8; S.userTask = false; if (S.steps.length || S.path) { S.steps = []; S.path = null; S.goal = null; } S.arm = null; tbRelease(S); if (S.hold >= 0) S.W.cups[S.hold].claim = S.id; if (msg) S.status = msg; }
@@ -190,7 +192,7 @@ class Component extends DCLogic {
     if (Math.abs(dark - ui.dark) > 0.01) { ui.dark = dark; var st = root.style, L = function (a, b) { return Math.round(a + (b - a) * dark); };
       st.setProperty('--tb-glass', 'rgba(' + L(255, 44) + ',' + L(255, 46) + ',' + L(255, 54) + ',' + (0.55 - 0.13 * dark).toFixed(2) + ')'); st.setProperty('--tb-edge', 'rgba(255,255,255,' + (0.8 - 0.55 * dark).toFixed(2) + ')');
       st.setProperty('--tb-ink', dark > 0.5 ? '#F5F5F7' : '#1D1D1F'); st.setProperty('--tb-sub', dark > 0.5 ? '#DDE6FF' : '#48484A'); }
-    var colId = (this.state || {}).color || 'stock'; if (colId !== this.dotCol) { var dot = q('[data-tb-dot]'); if (dot) { this.dotCol = colId; dot.style.background = colId === 'stock' ? '#8A9096' : (colId === 'mix' ? 'conic-gradient(#E5484D, #F5C518, #30A46C, #0B6BF2, #FF5FA2, #E5484D)' : (colId === 'silver' ? 'linear-gradient(135deg, #F4F5F7 0%, #8E939B 45%, #E3E5E8 60%, #6F747C 100%)' : TB_COLORS[colId])); } }
+    var colId = (this.state || {}).color || 'stock'; if (colId !== this.dotCol) { var dot = q('[data-tb-dot]'); if (dot) { this.dotCol = colId; dot.style.background = tbSwatch(colId); } }
     if (stage && stage !== this.bound) this.bind(stage);
     if (rr.bottom > 0 && rr.top < ih) {
       if (ui.u2 > 0.5) this.stepSim(dt);
@@ -221,11 +223,8 @@ class Component extends DCLogic {
       item: TB_ITEMS.filter(function (x) { return x.id === (st.item || 'bot'); })[0],
       itemsOpen: !!st.items, itemsToggle: function () { self.setState({ items: !(self.state || {}).items }); },
       items: TB_ITEMS.map(function (x) { return Object.assign({ on: x.id === (st.item || 'bot'), pick: function () { self.setState({ item: x.id, items: false }); document.querySelector('.tb-pick').focus(); } }, x); }),
-      pre: (function () { // every Order button leads to the form, with its item chosen
-        var o = {}, go = function (id) { return function (e) { e.preventDefault(); self.setState(id ? { item: id, items: false, copen: false } : { items: false, copen: false });
-          var mail = document.getElementById('tb-email'), y = mail.getBoundingClientRect().bottom + window.scrollY, ih = window.innerHeight; // the top of the page if the form shows there
-          window.scrollTo({ top: y < ih - 60 ? 0 : y - ih / 2, behavior: self.still ? 'auto' : 'smooth' }); mail.focus({ preventScroll: true }); }; };
-        TB_ITEMS.forEach(function (x) { o[x.id] = go(x.id); }); o.go = go(null); return o; })(),
+      shop: function (e) { e.preventDefault(); self.setState({ copen: false }); document.querySelector('[data-tb-shop]').scrollIntoView({ block: 'center', behavior: self.still ? 'auto' : 'smooth' }); },
+      add: (function () { var o = {}; TB_ITEMS.forEach(function (x) { o[x.id] = function (e) { e.preventDefault(); TBCart.add(x.id, (self.state || {}).color || 'stock', e.target.closest('a')); }; }); return o; })(),
       parts: ['base', 'spine', 'clav', 'head', 'arm', 'grip'].map(function (k) { return { label: parts[k][0], on: k === part, off: k !== part, pick: function () { self.setState({ part: k }); } }; }),
       partName: parts[part][0], partText: parts[part][1]
     };

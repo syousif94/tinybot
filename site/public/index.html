@@ -29,7 +29,7 @@
 <span data-tb-dot style="display: block; width: 26px; height: 26px; border-radius: 50%; border: 2px solid #FFFFFF; box-shadow: 0 0 0 1px rgba(0,0,0,0.3); background: #8A9096"></span>
 <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0"><path d="M4 5.2l3-3 3 3M4 8.8l3 3 3-3"></path></svg>
 </button>
-<a class="tb-ink" href="#order" onClick="{{ pre.go }}" style="font-size: 14px; font-weight: 500; text-decoration: none; padding: 9px 18px; border-radius: 980px; background: #1D1D1F">Order</a>
+<a class="tb-ink" href="#get" onClick="{{ shop }}" style="font-size: 14px; font-weight: 500; text-decoration: none; padding: 9px 18px; border-radius: 980px; background: #1D1D1F">Order</a>
 </div>
 <sc-if value="{{ copen }}">
 <div role="group" aria-label="Robot colour" style="display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; padding: 6px; max-width: 330px; align-self: center">
@@ -113,9 +113,10 @@
 </section>
 
 <section id="get" data-tb-sec style=" box-sizing: border-box; padding: 96px clamp(12px, 3vw, 40px) 92px; display: flex; flex-direction: column; justify-content: flex-end; align-items: center">
-<div style="background: var(--tb-glass); backdrop-filter: blur(26px) saturate(190%); -webkit-backdrop-filter: blur(26px) saturate(190%); border: 1px solid var(--tb-edge); box-shadow: inset 0 1px 0 rgba(255,255,255,0.55), inset 0 -10px 18px -12px rgba(255,255,255,0.3), 0 14px 44px rgba(0,0,0,0.16); color: var(--tb-ink); transition: background 0.3s, color 0.3s, border-color 0.3s; pointer-events: auto; border-radius: 34px; padding: 20px; width: 100%; max-width: 1260px; box-sizing: border-box; display: flex; flex-direction: column; gap: 12px">
-<div style="display: flex; flex-wrap: wrap; gap: 6px 20px; align-items: baseline; justify-content: space-between">
+<div data-tb-shop style="background: var(--tb-glass); backdrop-filter: blur(26px) saturate(190%); -webkit-backdrop-filter: blur(26px) saturate(190%); border: 1px solid var(--tb-edge); box-shadow: inset 0 1px 0 rgba(255,255,255,0.55), inset 0 -10px 18px -12px rgba(255,255,255,0.3), 0 14px 44px rgba(0,0,0,0.16); color: var(--tb-ink); transition: background 0.3s, color 0.3s, border-color 0.3s; pointer-events: auto; border-radius: 34px; padding: 20px; width: 100%; max-width: 1260px; box-sizing: border-box; display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; flex-wrap: wrap; gap: 6px 20px; align-items: center; justify-content: space-between">
 <h2 style="margin: 0; font-size: 15px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase">Hardware</h2>
+<button type="button" class="tb-cartbtn" data-tb-cart-open aria-haspopup="dialog" aria-label="Open cart, empty"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h2.6l2.2 10.6h9.6L18.6 6.4H5.4"></path><circle cx="8" cy="17.6" r="1.4"></circle><circle cx="15.2" cy="17.6" r="1.4"></circle></svg><span data-tb-cart-count hidden></span></button>
 </div>
 <p style="margin: 0; font-size: 14px; line-height: 1.4; color: var(--tb-sub)">Made in an apartment in Del Mar. Please allow 1–4 weeks for parts, assembly and delivery. Replacement parts and part kits can ship as early as the next day.</p>
 <div class="tb-rowx" tabIndex="0" role="group" aria-label="Hardware options" style="display: flex; gap: 12px; overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: 8px; -webkit-overflow-scrolling: touch">
@@ -123,43 +124,43 @@
 <canvas data-tb-thumb="bot" width="288" height="216" aria-hidden="true" style="display: block; width: 144px; height: 108px; flex-shrink: 0; margin: -8px 0 -10px -10px"></canvas>
 <h3 style="margin: 4px 0 0; font-size: 19px; font-weight: 600; letter-spacing: -0.015em">Fully assembled</h3>
 <p style="margin: 0; font-size: 14px; line-height: 1.35; color: var(--tb-sub)">Ready to run. The most expensive option.</p>
-<div style="margin-top: auto; padding-top: 10px; display: flex; align-items: center; justify-content: space-between; gap: 10px"><span style="font-size: 17px; font-weight: 600; white-space: nowrap">$899</span><a class="tb-fill" href="#order" onClick="{{ pre.bot }}" style="font-size: 14px; font-weight: 500; text-decoration: none; padding: 9px 16px; border-radius: 980px; background: #0071E3">Order</a></div>
+<div style="margin-top: auto; padding-top: 10px; display: flex; align-items: center; justify-content: space-between; gap: 10px"><span style="font-size: 17px; font-weight: 600; white-space: nowrap">$899</span><a class="tb-fill" href="#get" role="button" onClick="{{ add.bot }}" style="font-size: 14px; font-weight: 500; text-decoration: none; padding: 9px 16px; border-radius: 980px; background: #0071E3">Order</a></div>
 </div>
 <div style="flex: 0 0 236px; scroll-snap-align: start; box-sizing: border-box; border-radius: 22px; padding: 18px; background: rgba(127,127,127,0.14); display: flex; flex-direction: column; gap: 6px; min-height: 240px">
 <canvas data-tb-thumb="base" width="288" height="216" aria-hidden="true" style="display: block; width: 144px; height: 108px; flex-shrink: 0; margin: -8px 0 -10px -10px"></canvas>
 <h3 style="margin: 4px 0 0; font-size: 19px; font-weight: 600; letter-spacing: -0.015em">TinyBase</h3>
 <p style="margin: 0; font-size: 14px; line-height: 1.35; color: var(--tb-sub)">The base on its own, assembled.</p>
-<div style="margin-top: auto; padding-top: 10px; display: flex; align-items: center; justify-content: space-between; gap: 10px"><span style="font-size: 17px; font-weight: 600; white-space: nowrap">$159</span><a class="tb-fill" href="#order" onClick="{{ pre.base }}" style="font-size: 14px; font-weight: 500; text-decoration: none; padding: 9px 16px; border-radius: 980px; background: #0071E3">Order</a></div>
+<div style="margin-top: auto; padding-top: 10px; display: flex; align-items: center; justify-content: space-between; gap: 10px"><span style="font-size: 17px; font-weight: 600; white-space: nowrap">$159</span><a class="tb-fill" href="#get" role="button" onClick="{{ add.base }}" style="font-size: 14px; font-weight: 500; text-decoration: none; padding: 9px 16px; border-radius: 980px; background: #0071E3">Order</a></div>
 </div>
 <div style="flex: 0 0 236px; scroll-snap-align: start; box-sizing: border-box; border-radius: 22px; padding: 18px; background: rgba(127,127,127,0.14); display: flex; flex-direction: column; gap: 6px; min-height: 240px">
 <canvas data-tb-thumb="spine" width="288" height="216" aria-hidden="true" style="display: block; width: 144px; height: 108px; flex-shrink: 0; margin: -8px 0 -10px -10px"></canvas>
 <h3 style="margin: 4px 0 0; font-size: 19px; font-weight: 600; letter-spacing: -0.015em">TinySpine</h3>
 <p style="margin: 0; font-size: 14px; line-height: 1.35; color: var(--tb-sub)">Lift, clavicle and neck, with three 30 kg servos.</p>
-<div style="margin-top: auto; padding-top: 10px; display: flex; align-items: center; justify-content: space-between; gap: 10px"><span style="font-size: 17px; font-weight: 600; white-space: nowrap">$69</span><a class="tb-fill" href="#order" onClick="{{ pre.spine }}" style="font-size: 14px; font-weight: 500; text-decoration: none; padding: 9px 16px; border-radius: 980px; background: #0071E3">Order</a></div>
+<div style="margin-top: auto; padding-top: 10px; display: flex; align-items: center; justify-content: space-between; gap: 10px"><span style="font-size: 17px; font-weight: 600; white-space: nowrap">$69</span><a class="tb-fill" href="#get" role="button" onClick="{{ add.spine }}" style="font-size: 14px; font-weight: 500; text-decoration: none; padding: 9px 16px; border-radius: 980px; background: #0071E3">Order</a></div>
 </div>
 <div style="flex: 0 0 236px; scroll-snap-align: start; box-sizing: border-box; border-radius: 22px; padding: 18px; background: rgba(127,127,127,0.14); display: flex; flex-direction: column; gap: 6px; min-height: 240px">
 <canvas data-tb-thumb="head" width="288" height="216" aria-hidden="true" style="display: block; width: 144px; height: 108px; flex-shrink: 0; margin: -8px 0 -10px -10px"></canvas>
 <h3 style="margin: 4px 0 0; font-size: 19px; font-weight: 600; letter-spacing: -0.015em">TinyHead</h3>
 <p style="margin: 0; font-size: 14px; line-height: 1.35; color: var(--tb-sub)">Comes with an Orbbec 336 and an Orange Pi Zero 3W.</p>
-<div style="margin-top: auto; padding-top: 10px; display: flex; align-items: center; justify-content: space-between; gap: 10px"><span style="font-size: 17px; font-weight: 600; white-space: nowrap">$499</span><a class="tb-fill" href="#order" onClick="{{ pre.head }}" style="font-size: 14px; font-weight: 500; text-decoration: none; padding: 9px 16px; border-radius: 980px; background: #0071E3">Order</a></div>
+<div style="margin-top: auto; padding-top: 10px; display: flex; align-items: center; justify-content: space-between; gap: 10px"><span style="font-size: 17px; font-weight: 600; white-space: nowrap">$499</span><a class="tb-fill" href="#get" role="button" onClick="{{ add.head }}" style="font-size: 14px; font-weight: 500; text-decoration: none; padding: 9px 16px; border-radius: 980px; background: #0071E3">Order</a></div>
 </div>
 <div style="flex: 0 0 236px; scroll-snap-align: start; box-sizing: border-box; border-radius: 22px; padding: 18px; background: rgba(127,127,127,0.14); display: flex; flex-direction: column; gap: 6px; min-height: 240px">
 <canvas data-tb-thumb="arm" width="288" height="216" aria-hidden="true" style="display: block; width: 144px; height: 108px; flex-shrink: 0; margin: -8px 0 -10px -10px"></canvas>
 <h3 style="margin: 4px 0 0; font-size: 19px; font-weight: 600; letter-spacing: -0.015em">TinyArm</h3>
 <p style="margin: 0; font-size: 14px; line-height: 1.35; color: var(--tb-sub)">One arm and gripper, with six 30 kg servos.</p>
-<div style="margin-top: auto; padding-top: 10px; display: flex; align-items: center; justify-content: space-between; gap: 10px"><span style="font-size: 17px; font-weight: 600; white-space: nowrap">$114 each</span><a class="tb-fill" href="#order" onClick="{{ pre.arm }}" style="font-size: 14px; font-weight: 500; text-decoration: none; padding: 9px 16px; border-radius: 980px; background: #0071E3">Order</a></div>
+<div style="margin-top: auto; padding-top: 10px; display: flex; align-items: center; justify-content: space-between; gap: 10px"><span style="font-size: 17px; font-weight: 600; white-space: nowrap">$114 each</span><a class="tb-fill" href="#get" role="button" onClick="{{ add.arm }}" style="font-size: 14px; font-weight: 500; text-decoration: none; padding: 9px 16px; border-radius: 980px; background: #0071E3">Order</a></div>
 </div>
 <div style="flex: 0 0 236px; scroll-snap-align: start; box-sizing: border-box; border-radius: 22px; padding: 18px; background: rgba(127,127,127,0.14); display: flex; flex-direction: column; gap: 6px; min-height: 240px">
 <svg aria-hidden="true" width="72" height="54" viewBox="0 0 72 54" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="14" height="10" rx="2"></rect><circle cx="36" cy="13" r="6"></circle><path d="M52 8h12v10H52z"></path><path d="M8 30h20M8 36h14"></path><circle cx="40" cy="36" r="5"></circle><circle cx="40" cy="36" r="1.5"></circle><rect x="52" y="28" width="12" height="16" rx="2"></rect><path d="M12 48h48"></path></svg>
 <h3 style="margin: 4px 0 0; font-size: 19px; font-weight: 600; letter-spacing: -0.015em">3D printed parts kit</h3>
 <p style="margin: 0; font-size: 14px; line-height: 1.35; color: var(--tb-sub)">Only the 38 3D printed parts, in the color you pick: <strong style="font-weight: 600; color: var(--tb-ink)">{{ colorName }}</strong>. Motors, electronics and hardware aren't included. You buy those separately.</p>
-<div style="margin-top: auto; padding-top: 10px; display: flex; align-items: center; justify-content: space-between; gap: 10px"><span style="font-size: 17px; font-weight: 600; white-space: nowrap">$114</span><a class="tb-fill" href="#order" onClick="{{ pre.parts }}" style="font-size: 14px; font-weight: 500; text-decoration: none; padding: 9px 16px; border-radius: 980px; background: #0071E3">Order</a></div>
+<div style="margin-top: auto; padding-top: 10px; display: flex; align-items: center; justify-content: space-between; gap: 10px"><span style="font-size: 17px; font-weight: 600; white-space: nowrap">$114</span><a class="tb-fill" href="#get" role="button" onClick="{{ add.parts }}" style="font-size: 14px; font-weight: 500; text-decoration: none; padding: 9px 16px; border-radius: 980px; background: #0071E3">Order</a></div>
 </div>
 <div style="flex: 0 0 236px; scroll-snap-align: start; box-sizing: border-box; border-radius: 22px; padding: 18px; background: rgba(127,127,127,0.14); display: flex; flex-direction: column; gap: 6px; min-height: 240px">
 <svg aria-hidden="true" width="72" height="54" viewBox="0 0 72 54" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="36" cy="27" r="9"></circle><circle cx="36" cy="27" r="3"></circle><path d="M36 12v6M36 36v6M21 27h6M45 27h6M25.4 16.4l4.2 4.2M42.4 33.4l4.2 4.2M25.4 37.6l4.2-4.2M42.4 20.6l4.2-4.2"></path></svg>
 <h3 style="margin: 4px 0 0; font-size: 19px; font-weight: 600; letter-spacing: -0.015em">Replacement parts</h3>
 <p style="margin: 0; font-size: 14px; line-height: 1.35; color: var(--tb-sub)">Any single 3D printed part, in the color you pick.</p>
-<div style="margin-top: auto; padding-top: 10px; display: flex; align-items: center; justify-content: space-between; gap: 10px"><span style="font-size: 17px; font-weight: 600; white-space: nowrap">$3 each</span><a class="tb-line" href="#order" onClick="{{ pre.part }}" style="font-size: 14px; font-weight: 500; text-decoration: none; padding: 8px 15px; border-radius: 980px; border: 1px solid var(--tb-ink)">Order</a></div>
+<div style="margin-top: auto; padding-top: 10px; display: flex; align-items: center; justify-content: space-between; gap: 10px"><span style="font-size: 17px; font-weight: 600; white-space: nowrap">$3 each</span><a class="tb-line" href="#get" role="button" onClick="{{ add.part }}" style="font-size: 14px; font-weight: 500; text-decoration: none; padding: 8px 15px; border-radius: 980px; border: 1px solid var(--tb-ink)">Order</a></div>
 </div>
 <div style="flex: 0 0 236px; scroll-snap-align: start; box-sizing: border-box; border-radius: 22px; padding: 18px; background: rgba(127,127,127,0.14); display: flex; flex-direction: column; gap: 6px; min-height: 240px">
 <svg aria-hidden="true" width="72" height="54" viewBox="0 0 72 54" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M22 20V8h28v12"></path><rect x="14" y="20" width="44" height="18" rx="3"></rect><path d="M22 32h28v14H22zM27 38h18M27 42h12"></path></svg>
@@ -194,12 +195,29 @@
 
 </div>
 </div>
+<div data-tb-cart class="tb-cart" role="dialog" aria-modal="true" aria-labelledby="tb-cart-title" hidden>
+<div class="tb-cart-in">
+<div class="tb-cart-head"><h2 id="tb-cart-title" tabindex="-1">Cart</h2><button type="button" class="tb-x" data-tb-cart-close aria-label="Close cart"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 3l10 10M13 3L3 13"></path></svg></button></div>
+<div class="tb-cart-body">
+<div class="tb-lines" data-tb-cart-lines></div>
+<form class="tb-sum" data-tb-cart-form>
+<div class="tb-total"><span>Total</span><strong data-tb-cart-total></strong></div>
+<p data-tb-cart-kit>The parts kit is only the 3D printed parts. You buy motors, electronics and hardware separately.</p>
+<p>Please allow 1–4 weeks for parts, assembly and delivery. Replacement parts and part kits can ship as early as the next day.</p>
+<input name="email" type="email" autocomplete="email" placeholder="you@example.com" aria-label="Email" data-tb-cart-email hidden>
+<button type="submit" class="tb-pay">Checkout</button>
+<p data-tb-cart-note role="status"></p>
+</form>
+</div>
+</div>
+</div>
 <script src="assets/tinybot-model.js"></script>
 <script src="js/runtime.js"></script>
 <script src="js/rig.js"></script>
 <script src="js/gl.js"></script>
 <script src="js/sim.js"></script>
 <script src="js/app.js"></script>
+<script src="js/cart.js"></script>
 <script src="js/signup.js"></script>
 </body>
 </html>

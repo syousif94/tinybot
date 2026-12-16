@@ -14,7 +14,7 @@ services:
         RESEND_API_BASE: https://api.resend.com
         RESEND_SEGMENT: TinyBot
       secrets_file: .prod.vars        # ADMIN_EMAILS, and SECRETS_KEY from Flare; not in git
-      secrets: [tinybot/RESEND_API_KEY]   # Flare → Settings → Secrets; needs full access
+      secrets: [tinybot/RESEND_API_KEY, tinybot/STRIPE_SECRET_KEY]   # Flare → Settings → Secrets. See site/README.md
       generate: [SECRETS_KEY]
       d1: { DB: { name: tinybot, migrations: ./site/migrations } }
       crons: ["*/15 * * * *"]         # retries emails, syncs with Resend

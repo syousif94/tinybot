@@ -1,4 +1,4 @@
-// End-to-end test: the built Worker in `wrangler dev` with a local D1, against a fake Resend. Run: npm test
+// End-to-end test: the built Worker in `wrangler dev` with a local D1, against a fake Resend and Stripe. Run: npm test
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -17,10 +17,22 @@ const until = async (what, fn) => {
 // The fake Resend
 const mails = [], contacts = new Map(), segments = [];
 let down = false;
+const sessions = [];
 const mock = createServer(async (req, res) => {
   let raw = ""; for await (const c of req) raw += c;
-  const body = raw ? JSON.parse(raw) : {}, url = new URL(req.url, "http://x"), path = decodeURIComponent(url.pathname);
+  const url = new URL(req.url, "http://x"), path = decodeURIComponent(url.pathname);
   const send = (status, o) => { res.writeHead(status, { "content-type": "application/json" }); res.end(JSON.stringify(o)); };
+  if (path.startsWith("/v1/checkout/sessions")) {
+    if (req.headers.authorization !== "Bearer sk_test") return send(401, {});
+    if (req.method === "POST") {
+      const p = Object.fromEntries(new URLSearchParams(raw)), id = "cs_test_" + (sessions.length + 1);
+      sessions.push({ id, p, url: "https://checkout.stripe.example/" + id, client_reference_id: p.client_reference_id, status: "open", payment_status: "unpaid" });
+      return send(200, sessions.at(-1));
+    }
+    const one = path.split("/")[4];
+    return one ? send(200, sessions.find((s) => s.id === one)) : send(200, { data: sessions.filter((s) => s.status === "complete"), has_more: false });
+  }
+  const body = raw ? JSON.parse(raw) : {};
   if (down) return send(500, { message: "down" });
   if (req.headers.authorization !== "Bearer re_test") return send(401, { message: "bad key" });
   if (path === "/emails") { mails.push(body); return send(200, { id: "m" }); }
@@ -43,7 +55,7 @@ const sql = (q) => JSON.parse(wrangler("d1", "execute", "tinybot", "--local", "-
 let dev, log = "";
 async function start(key) {
   writeFileSync(".dev.vars", [`PUBLIC_URL=${BASE}`, "EMAIL_FROM=TinyBot <hello@example.com>", `RESEND_API_BASE=http://127.0.0.1:${MOCK}`, "RESEND_SEGMENT=TinyBot",
-    "ADMIN_EMAILS=boss@example.com", "SECRETS_KEY=test-only", ...(key ? ["RESEND_API_KEY=re_test"] : [])].join("\n") + "\n");
+    "ADMIN_EMAILS=boss@example.com", "SECRETS_KEY=test-only", ...(key ? ["RESEND_API_KEY=re_test", "STRIPE_SECRET_KEY=sk_test", `STRIPE_API_BASE=http://127.0.0.1:${MOCK}`] : [])].join("\n") + "\n");
   dev = spawn("npx", ["wrangler", "dev", "--local", "--port", PORT, "--test-scheduled", "--persist-to", tmp], { detached: true, stdio: ["ignore", "pipe", "pipe"] });
   dev.stdout.on("data", (d) => (log += d)); dev.stderr.on("data", (d) => (log += d));
   for (let i = 0; i < 150; i++) { if (await fetch(BASE).then((r) => r.ok, () => false)) return; await sleep(200); }
@@ -67,6 +79,12 @@ try {
   // Before there's a Resend key: signups are kept, sign-in says why it can't work.
   await start(false);
   assert.equal((await join_("early@example.com")).status, 200);
+  const buy = (lines, extra = {}) => post("/api/cart", { lines: JSON.stringify(lines), ...extra }, { accept: "application/json" });
+  assert.deepEqual(await (await fetch(BASE + "/api/cart")).json(), { stripe: false });
+  assert.equal((await buy([{ item: "arm", color: "red", qty: 2 }])).status, 400, "an email is needed without Stripe");
+  assert.deepEqual(await (await buy([{ item: "arm", color: "red", qty: 2 }], { email: "Late@example.com" })).json(), { ok: true });
+  assert.deepEqual(sql("SELECT status, total, email FROM orders"), [{ status: "unpaid", total: 22800, email: "late@example.com" }]);
+  sql("DELETE FROM subscribers WHERE email = 'late@example.com'");
   const no = await post("/admin/login", { email: "boss@example.com" });
   assert.equal(no.status, 503); assert.match(await no.text(), /set up yet/);
   assert.equal(mails.length, 0);
@@ -92,6 +110,32 @@ try {
   assert.equal(ids("public/js/app.js", /\{id:'(\w+)',thumb/g), ids("src/items.ts", /^  (\w+): "[^"]+",$/gm));
   const colors = (file, re) => [...re.exec(readFileSync(file, "utf8"))[1].matchAll(/(\w+): ?['"]([^'"]+)/g)].map((m) => m[1] + m[2]).sort().join();
   assert.equal(colors("public/js/app.js", /TB_COLOR_NAMES=\{([^}]+)/), colors("src/items.ts", /COLORS[^{]+\{([^}]+)/));
+
+  const prices = [...readFileSync("public/js/app.js", "utf8").matchAll(/\{id:'(\w+)'.*?price:'\$(\d+)/g)].map((m) => `${m[1]}: ${m[2]}00`).sort().join();
+  assert.equal(prices, [.../PRICES[^{]+\{ (.+) \}/.exec(readFileSync("src/items.ts", "utf8"))[1].split(", ")].sort().join());
+
+  // The cart
+  assert.deepEqual(await (await fetch(BASE + "/api/cart")).json(), { stripe: true });
+  for (const bad of [[], [{ item: "yacht", color: "red", qty: 1 }], [{ item: "bot", color: "plaid", qty: 1 }], [{ item: "bot", color: "red", qty: 0 }], [{ item: "bot", color: "red", qty: 1.5 }], [{ item: "bot", color: "red", qty: -1 }], [{ item: "part", color: "red", qty: 1 }], [null]])
+    assert.equal((await buy(bad)).status, 400, JSON.stringify(bad));
+  assert.equal((await post("/api/cart", { lines: "{" })).status, 400);
+  assert.equal((await post("/api/cart", { lines: "[]" }, { origin: "https://evil.example" })).status, 403);
+  const go = await (await buy([{ item: "head", color: "pink", qty: 2, price: 1 }, { item: "part", color: "blue", qty: 3, note: "Left gripper" }])).json();
+  assert.equal(go.url, "https://checkout.stripe.example/cs_test_1");
+  const ses = sessions[0], li = (i, k) => ses.p[`line_items[${i}]${k}`];
+  assert.equal(li(0, "[price_data][unit_amount]"), "49900"); assert.equal(li(0, "[quantity]"), "2"); assert.equal(li(0, "[price_data][product_data][name]"), "TinyHead (Pink)");
+  assert.equal(li(1, "[price_data][product_data][description]"), "Left gripper"); assert.match(ses.p.success_url, /\/ordered\?session=\{CHECKOUT_SESSION_ID\}$/);
+  const orderState = (s) => sql(`SELECT status FROM orders WHERE id = '${s.client_reference_id}'`)[0]?.status;
+  const payFor = (s, mail) => Object.assign(s, { status: "complete", payment_status: "paid", amount_total: 100700, customer_details: { email: mail, name: "Pat" }, shipping_details: { name: "Pat Buyer", address: { line1: "1 Test St", line2: null, city: "Del Mar", state: "CA", postal_code: "92014", country: "US" } } });
+  await fetch(BASE + "/ordered?session=cs_test_1", { redirect: "manual" }); assert.equal(orderState(ses), "checkout", "the link alone doesn't mark it paid");
+  payFor(ses, "Pat@example.com");
+  const thanks = await fetch(BASE + "/ordered?session=cs_test_1", { redirect: "manual" });
+  assert.equal(thanks.headers.get("location"), "/?cart=ordered"); assert.equal(orderState(ses), "paid");
+  await buy([{ item: "base", color: "stock", qty: 1 }]); payFor(sessions[1], "gone@example.com"); // paid, then closed the tab
+  await buy([{ item: "base", color: "stock", qty: 1 }]); // never paid
+  await cron(); await until("late payment", () => orderState(sessions[1]) === "paid"); assert.equal(orderState(sessions[2]), "checkout");
+  await mailTo("pat@example.com"); await mailTo("gone@example.com"); // asked to join the mailing list
+  sql("DELETE FROM subscribers WHERE email IN ('pat@example.com', 'gone@example.com')");
 
   // Signing up
   assert.equal((await join_("not an email")).status, 400);
@@ -140,7 +184,9 @@ try {
 
   // The list
   const list = await (await fetch(BASE + "/admin", { headers: { cookie } })).text();
-  assert.match(list, /3 orders</); assert.match(list, /Fully assembled \(Stock grey\)/); assert.match(list, /TinyArm \(Blue\)/); assert.match(list, /3D printed parts kit \(Pink\)/); assert.match(list, /<dt>TinyArm<\/dt><dd>1</); assert.match(list, /ann@example\.com/); assert.match(list, /early@example\.com/); assert.doesNotMatch(list, /class="note"/);
+  assert.match(list, /3 email orders</); assert.match(list, /3 cart orders</); assert.match(list, /2 paid, \$2,014/); assert.match(list, /Pat Buyer<br>pat@example\.com<br>1 Test St, Del Mar, CA 92014, US/); assert.match(list, /3 × Replacement parts \(Blue\): Left gripper/); assert.match(list, /Fully assembled \(Stock grey\)/); assert.match(list, /TinyArm \(Blue\)/); assert.match(list, /3D printed parts kit \(Pink\)/); assert.match(list, /<dt>TinyArm<\/dt><dd>1</); assert.match(list, /ann@example\.com/); assert.match(list, /early@example\.com/); assert.doesNotMatch(list, /class="note"/);
+  assert.match(await (await fetch(BASE + "/admin/orders.csv", { headers: { cookie } })).text(), /paid,1007\.00,"2 × TinyHead/);
+  assert.equal((await fetch(BASE + "/admin/orders.csv", { redirect: "manual" })).status, 303);
   await join_("=cmd@example.com");
   assert.match(await (await fetch(BASE + "/admin/subscribers.csv", { headers: { cookie } })).text(), /"'=cmd@example\.com","Fully assembled \(Stock grey\)",pending/);
 
