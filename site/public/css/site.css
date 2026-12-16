@@ -17,3 +17,5 @@ sc-if[hidden]{display:none}
 
 .tb-mail:focus-within{outline:3px solid #0071E3;outline-offset:2px}
 .tb-mail input::placeholder{color:var(--tb-sub);opacity:0.8}
+/* Narrow screens: the hero figure stands above the copy (js/app.js reads where the copy starts) */
+@media (max-width:899px){#top{justify-content:flex-start!important;padding-top:clamp(230px,36vh,400px)!important}}

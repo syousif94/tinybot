@@ -28,7 +28,7 @@ function tbGLInit(cv,solid){
   var gl=cv.getContext('webgl',{antialias:true,alpha:false}); if(!gl)return null;
   var ext=gl.getExtension('OES_standard_derivatives');
   var vs='attribute vec3 aP;attribute vec3 aN;attribute vec3 aB;uniform mat4 uVP;uniform mat4 uM;varying vec3 vW;varying vec3 vN;varying vec3 vB;void main(){vec4 w=uM*vec4(aP,1.0);vW=w.xyz;vN=mat3(uM)*aN;vB=aB;gl_Position=uVP*w;}';
-  var fs=(ext?'#extension GL_OES_standard_derivatives : enable\n#define DER 1\n':'')+'precision highp float;varying vec3 vW;varying vec3 vN;uniform vec3 uCol;uniform vec3 uEye;uniform vec3 uBg;uniform vec3 uCenter;uniform float uMode;uniform float uAlpha;uniform float uSmooth;varying vec3 vB;uniform float uWire;uniform float uVox;uniform float uGhost;uniform float uFl;uniform float uLw;uniform float uMetal;uniform vec3 uLine;uniform vec3 uWbg;uniform vec3 uVbg;'+
+  var fs=(ext?'#extension GL_OES_standard_derivatives : enable\n#define DER 1\n':'')+'precision highp float;varying vec3 vW;varying vec3 vN;uniform vec3 uCol;uniform vec3 uEye;uniform vec3 uBg;uniform vec3 uCenter;uniform float uMode;uniform float uAlpha;uniform float uSmooth;varying vec3 vB;uniform float uWire;uniform float uVox;uniform float uGhost;uniform float uFl;uniform float uLw;uniform float uMetal;uniform float uTone;uniform vec3 uLine;uniform vec3 uWbg;uniform vec3 uVbg;'+
    'void main(){ if(uMode>1.5){gl_FragColor=vec4(uCol,uAlpha);return;} vec3 V=normalize(uEye-vW); vec3 sn=normalize(vN); if(dot(sn,V)<0.0)sn=-sn; vec3 N=sn;\n'+
    '#ifdef DER\n vec3 fl=normalize(cross(dFdx(vW),dFdy(vW))); if(dot(fl,V)<0.0)fl=-fl; N=(uSmooth>0.5&&dot(sn,fl)>0.72)?sn:fl;\n#endif\n'+
    ' vec3 L=normalize(vec3(0.45,0.85,0.35)); float d=max(dot(N,L),0.0); float fill=max(dot(N,normalize(vec3(-0.6,0.3,-0.5))),0.0); float hemi=0.5+0.5*N.y; vec3 col=max(uCol,vec3(0.012));\n'+
@@ -38,7 +38,7 @@ function tbGLInit(cv,solid){
    ' vec3 o=pow(lit,vec3(1.0/2.2)); float fog=smoothstep(3.2,8.0,length(vW.xz-uCenter.xz)); vec3 solid=mix(o,uBg,fog); if(uMode>0.5)solid=mix(uBg,solid,uFl);\n'+
    '#ifdef DER\n float e=min(vB.x,min(vB.y,vB.z)); float fw=fwidth(e); float line=1.0-smoothstep(fw*0.5*uLw,fw*1.5*uLw,e); line=max(line,uSmooth*0.85*smoothstep(0.82,0.94,1.0-abs(dot(sn,V))));'+
    ' if(uMode>0.5){vec2 g2=vW.xz/0.25; vec2 a2=abs(fract(g2-0.5)-0.5)/fwidth(g2); line=(1.0-min(min(a2.x,a2.y),1.0))*0.2*uFl;}'+
-   ' vec3 wc=mix(uWbg,uLine,line*(1.0-fog)); float k=clamp(uWire*2.2-vW.y*1.1-fog*0.2,0.0,1.0); k=k*k*(3.0-2.0*k); if(uGhost>0.5&&line<0.35)discard; vec3 outc=mix(solid,wc,k);'+
+   ' vec3 wc=mix(uMode>0.5?uWbg:uWbg*(1.0-uTone*(1.0-0.6*d-0.4*hemi)),uLine,line*(1.0-fog)); float k=clamp(uWire*2.2-vW.y*1.1-fog*0.2,0.0,1.0); k=k*k*(3.0-2.0*k); if(uGhost>0.5&&line<0.35)discard; vec3 outc=mix(solid,wc,k);'+
    ' if(uVox>0.001){ float s=0.04; vec3 p=vW/s+vec3(0.5,0.0,0.5); vec3 c=floor(p); vec3 f=fract(p); vec3 an=abs(fl); vec2 q=an.y>an.x&&an.y>an.z?f.xz:(an.x>an.z?f.yz:f.xy); float sh=an.y>an.x&&an.y>an.z?1.0:(an.x>an.z?0.72:0.52);'+
    ' float edge=step(0.09,min(min(q.x,q.y),min(1.0-q.x,1.0-q.y))); float dd=clamp((length((c+0.5)*s-uEye)-4.4)/4.6,0.0,1.0);'+
    ' vec3 pal=dd<0.33?mix(vec3(1.0,0.93,0.35),vec3(1.0,0.42,0.2),dd/0.33):(dd<0.66?mix(vec3(1.0,0.42,0.2),vec3(0.72,0.16,0.62),(dd-0.33)/0.33):mix(vec3(0.72,0.16,0.62),vec3(0.14,0.2,0.85),(dd-0.66)/0.34));'+
@@ -48,7 +48,7 @@ function tbGLInit(cv,solid){
   function sh(t,src){var s=gl.createShader(t);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))console.error(gl.getShaderInfoLog(s));return s;}
   var pr=gl.createProgram();gl.attachShader(pr,sh(gl.VERTEX_SHADER,vs));gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,fs));gl.bindAttribLocation(pr,0,'aP');gl.bindAttribLocation(pr,1,'aN');gl.bindAttribLocation(pr,2,'aB');gl.linkProgram(pr);
   if(!gl.getProgramParameter(pr,gl.LINK_STATUS)){console.error(gl.getProgramInfoLog(pr));return null;}
-  var U={};['uVP','uM','uCol','uEye','uBg','uCenter','uMode','uAlpha','uSmooth','uWire','uVox','uGhost','uFl','uLw','uMetal','uLine','uWbg','uVbg'].forEach(function(n){U[n]=gl.getUniformLocation(pr,n);});
+  var U={};['uVP','uM','uCol','uEye','uBg','uCenter','uMode','uAlpha','uSmooth','uWire','uVox','uGhost','uFl','uLw','uTone','uMetal','uLine','uWbg','uVbg'].forEach(function(n){U[n]=gl.getUniformLocation(pr,n);});
   function mesh(P,I){ // unshared vertices, with edge flags so the shader can draw only creases and borders
     var N=tbNormals(P,I),nt=I.length/3,FN=new Float32Array(nt*3),em={},t,k,a,b,c;
     for(t=0;t<nt;t++){a=I[t*3]*3;b=I[t*3+1]*3;c=I[t*3+2]*3;var ux=P[b]-P[a],uy=P[b+1]-P[a+1],uz=P[b+2]-P[a+2],vx=P[c]-P[a],vy=P[c+1]-P[a+1],vz=P[c+2]-P[a+2],nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx,l=Math.hypot(nx,ny,nz)||1;
@@ -142,7 +142,7 @@ function tbGLFrame(R,bot,cam,robots,world,hl,pick,fx){
   if(envOn){ gl.useProgram(R.sp); gl.uniformMatrix4fv(R.SU.uVP,false,cam.vp); gl.uniform1f(R.SU.uPx,0.021*bh/(2*cam.th)); gl.uniform1f(R.SU.uEnv,env*(1-kv));
     gl.bindBuffer(gl.ARRAY_BUFFER,R.spb);gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,3,gl.FLOAT,false,0,0);gl.bindBuffer(gl.ARRAY_BUFFER,R.scb);gl.enableVertexAttribArray(1);gl.vertexAttribPointer(1,4,gl.UNSIGNED_BYTE,true,0,0);gl.disableVertexAttribArray(2);
     gl.drawArrays(gl.POINTS,0,R.sn); }
-  gl.useProgram(R.pr); gl.uniformMatrix4fv(U.uVP,false,cam.vp); gl.uniform3fv(U.uEye,cam.eye); gl.uniform3fv(U.uBg,bg); gl.uniform3f(U.uCenter,fx.cx||0,0,fx.cz||0); gl.uniform1f(U.uAlpha,1); gl.uniform1f(U.uWire,pick?0:wire); gl.uniform1f(U.uVox,pick?0:vox); gl.uniform1f(U.uGhost,0); gl.uniform1f(U.uFl,fx.floor==null?1:fx.floor); gl.uniform1f(U.uLw,fx.lw||1); gl.uniform3fv(U.uWbg,wbg); gl.uniform3fv(U.uVbg,vbg); gl.uniform3fv(U.uLine,wl);
+  gl.useProgram(R.pr); gl.uniformMatrix4fv(U.uVP,false,cam.vp); gl.uniform3fv(U.uEye,cam.eye); gl.uniform3fv(U.uBg,bg); gl.uniform3f(U.uCenter,fx.cx||0,0,fx.cz||0); gl.uniform1f(U.uAlpha,1); gl.uniform1f(U.uWire,pick?0:wire); gl.uniform1f(U.uVox,pick?0:vox); gl.uniform1f(U.uGhost,0); gl.uniform1f(U.uFl,fx.floor==null?1:fx.floor); gl.uniform1f(U.uLw,fx.lw||1); gl.uniform1f(U.uTone,fx.tone||0); gl.uniform3fv(U.uWbg,wbg); gl.uniform3fv(U.uVbg,vbg); gl.uniform3fv(U.uLine,wl);
   function draw(m,M,col,mode,smooth,line,metal){gl.uniform1f(U.uMetal,metal?1:0);gl.uniformMatrix4fv(U.uM,false,M);gl.uniform3fv(U.uCol,col);gl.uniform1f(U.uMode,mode);gl.uniform1f(U.uSmooth,smooth);gl.uniform3fv(U.uLine,line||wl);
     gl.bindBuffer(gl.ARRAY_BUFFER,m.p);gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,3,gl.FLOAT,false,0,0);gl.bindBuffer(gl.ARRAY_BUFFER,m.nb);gl.enableVertexAttribArray(1);gl.vertexAttribPointer(1,3,gl.FLOAT,false,0,0);
     gl.bindBuffer(gl.ARRAY_BUFFER,m.bb);gl.enableVertexAttribArray(2);gl.vertexAttribPointer(2,3,gl.UNSIGNED_BYTE,true,0,0);gl.drawArrays(gl.TRIANGLES,0,m.n);}
@@ -171,7 +171,7 @@ function tbGLFrame(R,bot,cam,robots,world,hl,pick,fx){
     else {
       if(hl&&me&&hl.part){ var pe=tbPartOf(eid); if(pe===hl.part||pe===hl.partHover)ln=pe===hl.part?[1.0,0.84,0.04]:[1.0,0.92,0.5]; }
       else if(hl&&me){var jid=tbGroupJoint(gid),k=jid&&jid===hl.sel?0.62:(jid&&jid===hl.hover?0.34:0); if(k){col=[c0[0]+(TB_HL[0]-c0[0])*k,c0[1]+(TB_HL[1]-c0[1])*k,c0[2]+(TB_HL[2]-c0[2])*k];ln=[1.0,0.45,0.0];metal=false;}}
-      if(arm&&robot.ghost>0.5){gh=true;ln=[0.6,0.6,0.62];}
+      if(arm&&robot.ghost>0.5){var gf=robot.fade||0;gh=true;ln=[0.6+(wbg[0]-0.6)*gf,0.6+(wbg[1]-0.6)*gf,0.62+(wbg[2]-0.62)*gf];}
       if(me&&it.mo&&mf>0.01){ if(mf>0.97)return; gh=true; var b0=ln||wl; ln=[b0[0]+(wbg[0]-b0[0])*mf,b0[1]+(wbg[1]-b0[1])*mf,b0[2]+(wbg[2]-b0[2])*mf]; }
     }
     gl.uniform1f(U.uGhost,gh?1:0);
@@ -183,7 +183,7 @@ function tbGLFrame(R,bot,cam,robots,world,hl,pick,fx){
     tbUpdate(bot,v);
     var ch=Math.cos(robot.heading),sh=Math.sin(robot.heading); root=[ch,0,sh,robot.px,0,1,0,-bot.ymin,-sh,0,ch,robot.pz]; var rootM=[-ch,0,sh,robot.px,0,1,0,-bot.ymin,sh,0,ch,robot.pz];
     for(i=0;i<R.inst.length;i++){var it=R.inst[i],sd=it.e.charAt(it.e.length-1);
-      if(sd==='R'||(tg&&tg.only&&tg.only.indexOf(it.e)<0))continue;
+      if(sd==='R'||(robot.armsOnly&&sd!=='L')||(tg&&tg.only&&tg.only.indexOf(it.e)<0))continue;
       inst(it,gs[idx[it.g]].m,root,it.g,it.e,robot,me);
       if(sd==='L'&&!(tg&&tg.only))inst(it,R.mr[it.g],rootM,'R'+it.g.slice(1),it.e.slice(0,-1)+'R',robot,me);
     }

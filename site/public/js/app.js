@@ -1,5 +1,8 @@
 // Page logic: scroll scenes, pointer/keyboard input, colours, thumbnails, UI state.
 var TB_COLORS={white:'#F2F2F2',graphite:'#3A3D42',red:'#E5484D',orange:'#F76B15',yellow:'#F5C518',green:'#30A46C',blue:'#0B6BF2',pink:'#FF5FA2'},TB_COLOR_NAMES={stock:'Stock grey',white:'White',graphite:'Graphite',red:'Red',orange:'Orange',yellow:'Yellow',green:'Green',blue:'Blue',pink:'Pink',mix:'Mix and match',silver:'Silver metallic'};
+// Hero figure, after Vitruvius. Arms out, the grippers reach the sides of a square; arms up, they reach a circle.
+// Both stand on the floor in the robot's front plane (z, in metres from its centre).
+var TB_VIT={z:0.155,r:0.403,half:0.345,tall:0.5435,out:{L1:1.05,L2:0,L3:0,R1:-1.05,R2:0,R3:0},up:{L1:1.05,L2:0,L3:-0.6,R1:-1.05,R2:0,R3:-0.6}};
 class Component extends DCLogic {
   get ui() { if (!this._ui) this._ui = { sel: 'L3', hover: null, hoverPart: null, mouse: null, keys: {}, gripT: null, w: 1, v: 0, u1: 0, ux: 0, uxo: 0, ex: 0, u2: 0, env: 0, dark: -1, oyaw: 0, opitch: 0, manualUntil: 0, spin: {}, ikT: null }; return this._ui; }
   joint(id) { for (var i = 0; i < TB_JOINTS.length; i++) if (TB_JOINTS[i].id === id) return TB_JOINTS[i]; return TB_JOINTS[0]; }
@@ -116,29 +119,39 @@ class Component extends DCLogic {
     if (!this.R) { this.R = tbGLInit(gl, this.solid); if (!this.R) { this.solid = null; return; } }
     if (this.frame % 20 === 0) this.thumbs();
     if (!this.R.spb && (ui.ux > 0.3 || this.frame > 400)) tbSplatInit(this.R, this.statics.boxes, this.statics.cyls);
-    var u1 = ui.u1, u2 = ui.u2, ux = ui.ux, ex = ui.ex, wide = a.W >= 900, h = S.heading, k1 = 1 - u1, disp = S.vals, key, st = this.state || {}, mode = st.mode || 'auto', zone = this.zone();
-    if (k1 > 0.001) { disp = {}; for (key in S.vals) disp[key] = S.vals[key]; disp.head = (disp.head || 0) + 0.32 * Math.sin(t * 0.6) * k1; disp.neck = (disp.neck || 0) + 0.09 * Math.sin(t * 0.83 + 1) * k1; }
-    var headW = [S.px, 0.2 - bot.ymin + (S.vals.lift || 0), S.pz];
-    var A = [headW[0], headW[1], headW[2], h + 1.5708, 0.04, 0.62, wide ? 0.34 : 0, 0], B = [S.px, 0.29, S.pz, h + 0.6 + ui.oyaw, 0.2 + ui.opitch, wide ? 1.5 : 2.6, wide ? 0.22 : 0, 0],
-      X = [S.px, 0.385, S.pz, h + 0.32 + ui.oyaw, 0.16 + ui.opitch, wide ? 1.3 : 2.6, wide ? 0.12 : 0, wide ? 0 : 0.2], C = [0, 0.1, 0, 0.45 + ui.oyaw, 0.52 + ui.opitch, wide ? 6.4 : 10.5, wide ? 0.16 : 0, -0.12], cm = [], i, v;
+    var u1 = ui.u1, u2 = ui.u2, ux = ui.ux, ex = ui.ex, wide = a.W >= 900, h = S.heading, k1 = 1 - u1, disp = S.vals, key, i, v, st = this.state || {}, mode = st.mode || 'auto', zone = this.zone();
+    var V = TB_VIT, arms = null;
+    if (k1 > 0.001) { disp = {}; for (key in S.vals) disp[key] = S.vals[key]; disp.lift = (disp.lift || 0) * u1; disp.clav = (disp.clav || 0) * u1;
+      arms = {}; for (key in V.out) { v = disp[key] || 0; disp[key] = v + (V.out[key] - v) * k1; arms[key] = v + (V.up[key] - v) * k1; } disp.head = (disp.head || 0) + 0.32 * Math.sin(t * 0.6) * k1; disp.neck = (disp.neck || 0) + 0.09 * Math.sin(t * 0.83 + 1) * k1; }
+    // Hero framing: beside the copy on wide screens, in the space above it on narrow ones.
+    if (this.frame % 20 === 1 || this.heroW !== a.W) { this.heroW = a.W; var sec = document.getElementById('top'); this.heroTop = sec && sec.firstElementChild ? sec.firstElementChild.offsetTop - sec.offsetTop : 300; }
+    var y0 = wide ? a.H * 0.08 : 76, y1 = wide ? a.H * 0.85 : Math.max(200, this.heroTop - 22), size = Math.min(y1 - y0, wide ? a.W * 0.5 : a.W * 0.8), ch = Math.cos(h), sh = Math.sin(h);
+    var fig = function (x, y) { return [S.px + ch * x + sh * V.z, y, S.pz - sh * x + ch * V.z]; }, fc = fig(0, V.r);
+    var A = [fc[0], fc[1], fc[2], h + 0.6, 0.1, 2 * V.r * a.H / (size * 2 * Math.tan(0.3)), wide ? 1 - (size * 1.04 + 72) / a.W : 0, 1 - (y0 + y1) / a.H], B = [S.px, 0.29, S.pz, h + 0.6 + ui.oyaw, 0.2 + ui.opitch, wide ? 1.5 : 2.6, wide ? 0.22 : 0, 0],
+      X = [S.px, 0.385, S.pz, h + 0.32 + ui.oyaw, 0.16 + ui.opitch, wide ? 1.3 : 2.6, wide ? 0.12 : 0, wide ? 0 : 0.2], C = [0, 0.1, 0, 0.45 + ui.oyaw, 0.52 + ui.opitch, wide ? 6.4 : 10.5, wide ? 0.16 : 0, -0.12], cm = [];
     for (i = 0; i < 8; i++) { if (i === 3) { v = A[3] + tbWrap(B[3] - A[3]) * u1; v += tbWrap(X[3] - v) * ux; v += tbWrap(C[3] - v) * u2; } else if (i === 5) { v = Math.exp(Math.log(A[5]) + (Math.log(B[5]) - Math.log(A[5])) * u1); v = Math.exp(Math.log(v) + (Math.log(X[5]) - Math.log(v)) * ux); v = Math.exp(Math.log(v) + (Math.log(C[5]) - Math.log(v)) * u2); } else { v = A[i] + (B[i] - A[i]) * u1; v += (X[i] - v) * ux; v += (C[i] - v) * u2; } cm.push(v); }
     var cam = tbCam({ target: [cm[0], cm[1], cm[2]], yaw: cm[3], pitch: Math.max(0.02, cm[4]), dist: cm[5], ox: cm[6], oy: cm[7] }, a.W, a.H); this.camNow = cam;
     var items = ui.env > 0.35, world = items ? tbSimWorld(S) : { boxes: [], cyls: [] }, blueT = mode === 'auto' && u1 > 0.9 ? 1 : 0;
-    var me = { px: S.px, pz: S.pz, heading: h, vals: disp, ghost: mode === 'auto' && u1 < 0.45 ? 1 : 0 }, list = items ? [me].concat(this.robots.slice(1)) : [me];
+    var me = { px: S.px, pz: S.pz, heading: h, vals: disp, ghost: 0 }, list = items ? [me].concat(this.robots.slice(1)) : [me];
+    if (arms && mode === 'auto' && u1 < 0.45) { for (key in disp) if (!(key in arms)) arms[key] = disp[key]; list.push({ px: S.px, pz: S.pz, heading: h, vals: arms, ghost: 1, armsOnly: true, fade: tbSm(u1, 0, 0.45) }); }
     if (ui.pickDue && ui.mouse) { ui.pickDue = false; var hp = this.hit ? this.hit(ui.mouse) : null; ui.hover = hp && zone !== 'X' ? hp.joint : null; ui.hoverPart = hp && zone === 'X' ? hp.part : null; this.bound.style.cursor = hp && (hp.joint || zone === 'X') ? 'pointer' : 'grab'; }
     var hl = zone === 'X' ? { part: st.part || 'head', partHover: ui.hoverPart } : { sel: ui.selShow && u1 > 0.5 ? ui.sel : null, hover: ui.hover };
     tbGLFrame(this.R, bot, cam, list, world, hl, null, { wire: ui.w, vox: ui.v, env: ui.env, items: items, floor: mode === 'auto' ? tbSm(u1, 0.25, 0.75) * (1 - 0.6 * tbSm(ex, 0, 0.6)) : 1, cx: S.px * (1 - u2), cz: S.pz * (1 - u2),
-      ex: ex, spin: ui.spin, mfade: mode === 'auto' ? tbSm(ex, 0.25, 0.9) : 0, wbg: blueT ? [0.03, 0.17, 0.62] : [1, 1, 1], wl: blueT ? [0.96, 0.98, 1] : [0.07, 0.07, 0.08], lw: blueT ? 1.5 : 1, paint: this.paint(st.color || 'stock') });
+      ex: ex, spin: ui.spin, mfade: mode === 'auto' ? tbSm(ex, 0.25, 0.9) : 0, wbg: blueT ? [0.03, 0.17, 0.62] : [1, 1, 1], wl: blueT ? [0.96, 0.98, 1] : [0.07, 0.07, 0.08], lw: blueT ? 1.5 : 1 + 0.7 * k1, tone: 0.34 * k1, paint: this.paint(st.color || 'stock') });
     var g = b.g, p, ink = ui.dark > 0.5 ? '#F5F5F7' : '#1D1D1F', blue = ui.dark > 0.5 ? '#64B5FF' : '#0071E3';
-    if (k1 > 0.02) { // proportion study around the head
-      var hc = cam.project(headW), top = cam.project([headW[0], headW[1] + 0.118, headW[2]]), e1 = cam.project([headW[0], headW[1] + 0.076, headW[2]]), e2 = cam.project([headW[0], headW[1] - 0.076, headW[2]]);
-      if (hc && top && e1 && e2) { var r = Math.abs(top[1] - hc[1]), x = hc[0], y = hc[1], sq = r * 0.82, xd = x + r * 1.32;
-        g.strokeStyle = ink; g.fillStyle = ink; g.lineWidth = 1; g.globalAlpha = 0.6 * k1 * k1; g.beginPath();
-        g.arc(x, y, r, 0, 6.2832); g.rect(x - sq, y - sq, sq * 2, sq * 2);
-        g.moveTo(x - r * 1.5, y); g.lineTo(x + r * 1.2, y); g.moveTo(x, y - r * 1.35); g.lineTo(x, y + r * 1.35);
-        for (i = -5; i <= 5; i++) { g.moveTo(x + i * r * 0.2, y + r * 1.35 - 5); g.lineTo(x + i * r * 0.2, y + r * 1.35 + 5); }
-        g.moveTo(xd, e1[1]); g.lineTo(xd, e2[1]); g.moveTo(xd - 6, e1[1]); g.lineTo(xd + 6, e1[1]); g.moveTo(xd - 6, e2[1]); g.lineTo(xd + 6, e2[1]); g.stroke();
-        g.font = "500 12px ui-monospace, 'SF Mono', Menlo, monospace"; g.fillText('152 mm', xd + 12, y + 4); g.globalAlpha = 1; } }
+    if (k1 > 0.02) { // the circle and square, with their construction lines
+      var line = function (pts) { for (var n = 0, pen = false; n < pts.length; n++) { p = cam.project(fig(pts[n][0], pts[n][1])); if (p) { if (pen) g.lineTo(p[0], p[1]); else g.moveTo(p[0], p[1]); } pen = !!p; } }, r = V.r, q = V.half, ring = [], fade = k1 * k1;
+      for (i = 0; i <= 96; i++) ring.push([Math.sin(i / 48 * Math.PI) * r, r + Math.cos(i / 48 * Math.PI) * r]);
+      g.strokeStyle = ink; g.fillStyle = ink;
+      g.lineWidth = 1.5; g.globalAlpha = 0.75 * fade; g.beginPath(); line(ring); line([[-q, 0], [q, 0], [q, 2 * q], [-q, 2 * q], [-q, 0]]); g.stroke();
+      g.lineWidth = 1; g.globalAlpha = 0.22 * fade; g.beginPath(); line([[-q, 0], [q, 2 * q]]); line([[q, 0], [-q, 2 * q]]); line([[0, 0], [0, 2 * r]]); line([[-r, r], [r, r]]); g.stroke();
+      if (a.W >= 1200) { // height, up the near side, and reach, along the floor
+        var dx = -q - 0.1, dy = -0.045, tk = 0.01; g.globalAlpha = 0.6 * fade; g.beginPath();
+        line([[dx, 0], [dx, V.tall]]); line([[dx - tk, 0], [dx + tk, 0]]); line([[dx - tk, V.tall], [dx + tk, V.tall]]);
+        line([[-q, dy], [q, dy]]); line([[-q, dy - tk], [-q, dy + tk]]); line([[q, dy - tk], [q, dy + tk]]); g.stroke();
+        g.font = "500 12px ui-monospace, 'SF Mono', Menlo, monospace"; g.textAlign = 'right'; p = cam.project(fig(dx, V.tall / 2)); if (p) g.fillText('544 mm', p[0] - 10, p[1] + 4);
+        g.textAlign = 'center'; p = cam.project(fig(0, dy)); if (p) g.fillText('690 mm', p[0], p[1] + 20); g.textAlign = 'left'; }
+      g.globalAlpha = 1; }
     if (u2 > 0.5) {
       g.globalAlpha = (u2 - 0.5) * 2; g.strokeStyle = blue; g.lineWidth = 2.5; g.beginPath(); for (i = 0; i <= 32; i++) { p = cam.project([S.px + Math.cos(i / 32 * 6.2832) * 0.26, 0.02, S.pz + Math.sin(i / 32 * 6.2832) * 0.26]); if (p) { if (i) g.lineTo(p[0], p[1]); else g.moveTo(p[0], p[1]); } } g.stroke();
       if (S.path && S.path.length) { g.lineWidth = 2; g.setLineDash([6, 6]); g.beginPath(); p = cam.project([S.px, 0.02, S.pz]); if (p) g.moveTo(p[0], p[1]);

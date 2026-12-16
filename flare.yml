@@ -3,7 +3,8 @@ zone: sammyy.dev
 services:
   - host: tinybot.sammyy.dev
     worker:
-      build: cd site && npm ci --no-audit --no-fund && npm run build
+      # Installs only when the lockfile changed, so a rebuild can't pull node_modules out from under a test run.
+      build: cd site && { [ node_modules/.package-lock.json -nt package-lock.json ] || npm ci --no-audit --no-fund; } && npm run build
       main: site/dist/index.js
       watch: [site/src, site/public, site/migrations, site/build.mjs]
       compatibility_date: 2026-11-01
