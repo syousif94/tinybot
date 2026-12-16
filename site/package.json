@@ -1,0 +1,17 @@
+{
+  "name": "tinybot-site",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "typecheck": "tsc -p .",
+    "dev": "npm run build && wrangler dev --local",
+    "test": "npm run build && npm run typecheck && node test/e2e.mjs"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261214.1",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.0.2",
+    "wrangler": "^4.175.0"
+  }
+}

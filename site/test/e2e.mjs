@@ -1,0 +1,155 @@
+// End-to-end test: the built Worker in `wrangler dev` with a local D1, against a fake Resend. Run: npm test
+import assert from "node:assert/strict";
+import { execFileSync, spawn } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const PORT = 8931, MOCK = 8932, BASE = `http://localhost:${PORT}`;
+const tmp = mkdtempSync(join(tmpdir(), "tinybot-"));
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const until = async (what, fn) => {
+  for (let i = 0; i < 50; i++) { const v = await fn(); if (v) return v; await sleep(100); }
+  throw new Error("Timed out waiting for " + what);
+};
+
+// The fake Resend
+const mails = [], contacts = new Map(), segments = [];
+let down = false;
+const mock = createServer(async (req, res) => {
+  let raw = ""; for await (const c of req) raw += c;
+  const body = raw ? JSON.parse(raw) : {}, url = new URL(req.url, "http://x"), path = decodeURIComponent(url.pathname);
+  const send = (status, o) => { res.writeHead(status, { "content-type": "application/json" }); res.end(JSON.stringify(o)); };
+  if (down) return send(500, { message: "down" });
+  if (req.headers.authorization !== "Bearer re_test") return send(401, { message: "bad key" });
+  if (path === "/emails") { mails.push(body); return send(200, { id: "m" }); }
+  if (path === "/segments" && req.method === "GET") return send(200, { data: segments, has_more: false });
+  if (path === "/segments") { segments.push({ id: "seg1", name: body.name }); return send(200, segments.at(-1)); }
+  if (path === "/contacts" && req.method === "GET") return send(200, { data: [...contacts.values()].filter((c) => c.segments.includes(url.searchParams.get("segment_id"))), has_more: false });
+  if (path === "/contacts") {
+    if (contacts.has(body.email)) return send(409, { message: "exists" });
+    contacts.set(body.email, { id: body.email, email: body.email, unsubscribed: false, segments: [] });
+    return send(200, { id: "c" });
+  }
+  const m = /^\/contacts\/([^/]+)(?:\/segments\/(.+))?$/.exec(path), c = m && contacts.get(m[1]);
+  if (!c) return send(404, { message: "missing" });
+  if (m[2]) { if (!c.segments.includes(m[2])) c.segments.push(m[2]); } else Object.assign(c, body);
+  send(200, { id: "c" });
+}).listen(MOCK);
+
+const wrangler = (...args) => execFileSync("npx", ["wrangler", ...args, "--persist-to", tmp], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+const sql = (q) => JSON.parse(wrangler("d1", "execute", "tinybot", "--local", "--json", "--command", q))[0].results;
+let dev, log = "";
+async function start(key) {
+  writeFileSync(".dev.vars", [`PUBLIC_URL=${BASE}`, "EMAIL_FROM=tinybot <hello@example.com>", `RESEND_API_BASE=http://127.0.0.1:${MOCK}`, "RESEND_SEGMENT=TinyBot",
+    "ADMIN_EMAILS=boss@example.com", "SECRETS_KEY=test-only", ...(key ? ["RESEND_API_KEY=re_test"] : [])].join("\n") + "\n");
+  dev = spawn("npx", ["wrangler", "dev", "--local", "--port", PORT, "--test-scheduled", "--persist-to", tmp], { detached: true, stdio: ["ignore", "pipe", "pipe"] });
+  dev.stdout.on("data", (d) => (log += d)); dev.stderr.on("data", (d) => (log += d));
+  for (let i = 0; i < 150; i++) { if (await fetch(BASE).then((r) => r.ok, () => false)) return; await sleep(200); }
+  throw new Error("wrangler dev didn't start");
+}
+async function stop() {
+  const gone = new Promise((r) => dev.once("exit", r));
+  process.kill(-dev.pid, "SIGTERM"); await gone; await sleep(500);
+}
+
+const post = (path, fields, headers = {}) => fetch(BASE + path, { method: "POST", redirect: "manual", body: new URLSearchParams(fields), headers: { origin: BASE, ...headers } });
+const join_ = (email, extra = {}) => post("/api/subscribe", { email, ...extra }, { accept: "application/json" });
+const cron = () => fetch(BASE + "/__scheduled?cron=*/15+*+*+*+*");
+const mailTo = (to, n = 1) => until(`email ${n} to ${to}`, () => mails.filter((m) => m.to[0] === to)[n - 1]);
+const status = (email) => sql(`SELECT status FROM subscribers WHERE email = '${email}'`)[0]?.status;
+const linkIn = (m) => new URL(/http\S+\/confirm\S+/.exec(m.text)[0]);
+
+try {
+  wrangler("d1", "migrations", "apply", "tinybot", "--local");
+
+  // Before there's a Resend key: signups are kept, sign-in says why it can't work.
+  await start(false);
+  assert.equal((await join_("early@example.com")).status, 200);
+  const no = await post("/admin/login", { email: "boss@example.com" });
+  assert.equal(no.status, 503); assert.match(await no.text(), /set up yet/);
+  assert.equal(mails.length, 0);
+  await stop();
+
+  // Once there's a key, the cron job emails them.
+  await start(true);
+  await cron(); await mailTo("early@example.com");
+  await cron(); assert.equal(mails.length, 1, "each confirmation is sent once");
+
+  // The site
+  const home = await fetch(BASE), html = await home.text();
+  assert.match(html, /data-tb-signup/);
+  for (const [, p] of html.matchAll(/(?:src|href)="((?:js|css|assets)\/[^"]+)"/g)) {
+    const r = await fetch(`${BASE}/${p}`); assert.equal(r.status, 200, p); assert.match(r.headers.get("cache-control"), /immutable/);
+  }
+  assert.equal((await fetch(BASE, { headers: { "if-none-match": home.headers.get("etag") } })).status, 304);
+  assert.equal((await fetch(BASE + "/nope")).status, 404);
+
+  // Signing up
+  assert.equal((await join_("not an email")).status, 400);
+  assert.equal((await join_("bot@example.com", { website: "x" })).status, 200);
+  assert.equal(status("bot@example.com"), undefined, "bots aren't stored");
+  assert.equal((await post("/api/subscribe", { email: "x@example.com" }, { origin: "https://evil.example" })).status, 403);
+  await join_(" Ann@Example.com "); const mail = await mailTo("ann@example.com");
+  await join_("ann@example.com"); await sleep(400);
+  assert.equal(mails.filter((m) => m.to[0] === "ann@example.com").length, 1, "signing up twice doesn't send twice");
+
+  // Confirming: opening the link isn't enough, pressing the button is.
+  const link = linkIn(mail), q = Object.fromEntries(link.searchParams);
+  assert.match(await (await fetch(link)).text(), /ann@example\.com/);
+  assert.equal(status("ann@example.com"), "pending");
+  assert.equal((await post("/confirm", { ...q, t: q.t.replace(/./, (c) => (c === "0" ? "1" : "0")) })).status, 400);
+  down = true; // Resend is out: the confirmation still counts and is synced later
+  assert.equal((await post("/confirm", q)).status, 200);
+  assert.equal(status("ann@example.com"), "confirmed");
+  await sleep(400); down = false;
+  await cron(); await until("contact", () => contacts.get("ann@example.com")?.segments.includes("seg1"));
+  assert.equal(segments[0].name, "TinyBot");
+
+  // Signing in
+  assert.match(await (await fetch(BASE + "/admin")).text(), /Email me a code/);
+  assert.equal((await fetch(BASE + "/admin/subscribers.csv", { redirect: "manual" })).status, 303);
+  const other = await post("/admin/login", { email: "ann@example.com" });
+  assert.match(await other.text(), /Enter your code/); // looks the same, sends nothing
+  const id = /name="id" value="(\w+)"/.exec(await (await post("/admin/login", { email: "boss@example.com" })).text())[1];
+  const code = /code: (\d{6})/.exec((await mailTo("boss@example.com")).text)[1];
+  assert.equal(mails.filter((m) => /sign-in/.test(m.subject)).length, 1);
+  const wrong = code === "111111" ? "222222" : "111111";
+  assert.equal((await post("/admin/code", { id, code: wrong })).status, 400);
+  const ok = await post("/admin/code", { id, code });
+  assert.equal(ok.status, 303);
+  const cookie = ok.headers.get("set-cookie").split(";")[0];
+  assert.equal((await post("/admin/code", { id, code })).status, 400, "codes work once");
+
+  // A code stops working after 5 wrong guesses.
+  const id2 = /name="id" value="(\w+)"/.exec(await (await post("/admin/login", { email: "boss@example.com" })).text())[1];
+  const code2 = /code: (\d{6})/.exec((await mailTo("boss@example.com", 2)).text)[1];
+  for (let i = 0; i < 5; i++) await post("/admin/code", { id: id2, code: code2 === "111111" ? "222222" : "111111" });
+  assert.equal((await post("/admin/code", { id: id2, code: code2 })).status, 400);
+
+  // The list
+  const list = await (await fetch(BASE + "/admin", { headers: { cookie } })).text();
+  assert.match(list, /1 subscriber</); assert.match(list, /ann@example\.com/); assert.match(list, /early@example\.com/); assert.doesNotMatch(list, /class="note"/);
+  await join_("=cmd@example.com");
+  assert.match(await (await fetch(BASE + "/admin/subscribers.csv", { headers: { cookie } })).text(), /"'=cmd@example\.com",pending/);
+
+  // Unsubscribing through a Resend broadcast comes back, and signing up again undoes it.
+  contacts.get("ann@example.com").unsubscribed = true;
+  await cron(); assert.equal(status("ann@example.com"), "unsubscribed");
+  sql("UPDATE subscribers SET sent_at = sent_at - 3600000 WHERE email = 'ann@example.com'");
+  await join_("ann@example.com"); await post("/confirm", Object.fromEntries(linkIn(await mailTo("ann@example.com", 2)).searchParams));
+  await until("resubscribe", () => contacts.get("ann@example.com").unsubscribed === false);
+
+  // Signing out, and the rate limit
+  await post("/admin/logout", {}, { cookie });
+  assert.match(await (await fetch(BASE + "/admin", { headers: { cookie } })).text(), /Email me a code/);
+  let last; for (let i = 0; i < 11; i++) last = await join_(`n${i}@example.com`);
+  assert.equal(last.status, 429);
+  console.log("All tests passed.");
+} catch (e) {
+  console.error(log.slice(-3000)); console.error(e); process.exitCode = 1;
+} finally {
+  if (dev?.exitCode === null) await stop().catch(() => {});
+  mock.close(); rmSync(tmp, { recursive: true, force: true }); rmSync(".dev.vars", { force: true });
+}

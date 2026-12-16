@@ -1,0 +1,10 @@
+{
+  // Local development and tests only. Production is deployed by Flare from ../flare.yml.
+  "name": "tinybot",
+  "main": "dist/index.js",
+  "compatibility_date": "2026-11-01",
+  "d1_databases": [
+    { "binding": "DB", "database_name": "tinybot", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations" }
+  ],
+  "triggers": { "crons": ["*/15 * * * *"] }
+}

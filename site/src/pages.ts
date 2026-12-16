@@ -1,0 +1,75 @@
+import type { Subscriber } from "./list";
+import { esc } from "./util";
+
+const STYLE = `
+:root{color-scheme:light dark;--bg:#F5F5F7;--card:#FFF;--ink:#1D1D1F;--sub:#6E6E73;--line:rgba(127,127,127,.25);--fill:#1D1D1F;--on:#FFF}
+@media(prefers-color-scheme:dark){:root{--bg:#000;--card:#1C1C1E;--ink:#F5F5F7;--sub:#A1A1A6;--fill:#F5F5F7;--on:#1D1D1F}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 -apple-system,BlinkMacSystemFont,'SF Pro Text','Inter','Helvetica Neue',Arial,sans-serif;-webkit-font-smoothing:antialiased}
+main{max-width:860px;margin:0 auto;padding:24px 16px 64px}
+main.small{max-width:420px;padding-top:14vh}
+.card{background:var(--card);border-radius:26px;padding:28px}
+.brand{color:var(--ink);text-decoration:none;font-weight:600;letter-spacing:-.02em}
+h1{font-size:32px;line-height:1.1;letter-spacing:-.03em;font-weight:600;margin:18px 0 10px}
+p{margin:0 0 18px;color:var(--sub)}
+label{display:block;font-size:14px;font-weight:500;margin:0 0 6px}
+input{width:100%;min-height:48px;border-radius:14px;border:1px solid var(--line);background:transparent;color:inherit;font:inherit;padding:0 14px;margin:0 0 14px}
+input.code{font:600 24px ui-monospace,Menlo,monospace;letter-spacing:.2em}
+button,.btn{display:inline-flex;align-items:center;min-height:44px;padding:0 20px;border-radius:980px;border:1px solid transparent;background:var(--fill);color:var(--on);font:500 15px -apple-system,BlinkMacSystemFont,'Inter',sans-serif;text-decoration:none;cursor:pointer}
+.line{background:transparent;color:var(--ink);border-color:var(--line)}
+:focus-visible{outline:3px solid #0071E3;outline-offset:2px}
+.bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
+.acts{display:flex;flex-wrap:wrap;gap:8px}
+.note{border:1px solid #F5A623;border-radius:16px;padding:12px 16px;margin:0 0 16px;color:var(--ink);overflow-wrap:anywhere}
+.err{color:#D70015}@media(prefers-color-scheme:dark){.err{color:#FF6961}}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th{text-align:left;font-size:13px;font-weight:500;color:var(--sub);padding:0 12px 10px 0}
+td{border-top:1px solid var(--line);padding:12px 12px 12px 0;overflow-wrap:anywhere}
+td:last-child,th:last-child{padding-right:0;text-align:right;white-space:nowrap}
+@media(max-width:560px){thead{display:none}tr{display:flex;flex-wrap:wrap;justify-content:space-between;border-top:1px solid var(--line);padding:12px 0}td{border:0;padding:0;font-size:14px;color:var(--sub)}td:first-child{flex:0 0 100%;font-size:16px;color:var(--ink);margin-bottom:2px}}
+`;
+
+export function page(title: string, body: string, opts: { status?: number; small?: boolean; headers?: HeadersInit } = {}): Response {
+  const h = new Headers(opts.headers);
+  h.set("content-type", "text/html; charset=utf-8");
+  h.set("cache-control", "no-store");
+  h.set("referrer-policy", "same-origin");
+  h.set("x-robots-tag", "noindex");
+  h.set("content-security-policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
+  return new Response(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)} · tinybot</title><style>${STYLE}</style></head><body><main class="${opts.small === false ? "" : "small"}">${body}</main></body></html>`, { status: opts.status ?? 200, headers: h });
+}
+
+const card = (inner: string) => `<div class="card"><a class="brand" href="/">tinybot</a>${inner}</div>`;
+const problem = (error?: string) => (error ? `<p class="err" role="alert">${esc(error)}</p>` : "");
+
+export const message = (title: string, text: string, status = 200) =>
+  page(title, card(`<h1>${esc(title)}</h1><p>${esc(text)}</p><a class="btn" href="/">Back to tinybot</a>`), { status });
+
+export const confirmPage = (email: string, id: string, token: string) =>
+  page("Confirm your email", card(`<h1>Confirm your email</h1><p>Get tinybot updates at ${esc(email)}.</p>
+<form method="post" action="/confirm"><input type="hidden" name="id" value="${esc(id)}"><input type="hidden" name="t" value="${esc(token)}"><button>Confirm</button></form>`));
+
+export const loginPage = (error?: string, status = 200) =>
+  page("Sign in", card(`<h1>Sign in</h1><p>We'll email you a code.</p>${problem(error)}
+<form method="post" action="/admin/login"><label for="email">Email</label><input id="email" name="email" type="email" autocomplete="email" required autofocus><button>Email me a code</button></form>`), { status });
+
+export const codePage = (id: string, error?: string, status = 200) =>
+  page("Enter your code", card(`<h1>Enter your code</h1><p>If that address can sign in here, a 6-digit code is on its way.</p>${problem(error)}
+<form method="post" action="/admin/code"><input type="hidden" name="id" value="${esc(id)}"><label for="code">Code</label><input class="code" id="code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required autofocus>
+<div class="acts"><button>Sign in</button><a class="btn line" href="/admin">Start again</a></div></form>`), { status });
+
+const LABEL = { pending: "Not confirmed", confirmed: "Subscribed", unsubscribed: "Unsubscribed" };
+const day = (t: number) => `<time datetime="${new Date(t).toISOString()}">${new Date(t).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })}</time>`;
+
+export function listPage(rows: Subscriber[], counts: Record<string, number>, note: string | null) {
+  const n = counts.confirmed ?? 0, total = Object.values(counts).reduce((a, b) => a + b, 0);
+  const rest = [counts.pending && `${counts.pending} not confirmed`, counts.unsubscribed && `${counts.unsubscribed} unsubscribed`].filter(Boolean).join(", ");
+  return page("Mailing list", `<div class="bar" style="margin-bottom:16px"><a class="brand" href="/">tinybot</a>
+<form method="post" action="/admin/logout"><button class="line">Sign out</button></form></div>
+${note ? `<div class="note">${esc(note)}</div>` : ""}
+<div class="card"><div class="bar" style="margin-bottom:22px"><div><h1 style="margin:0 0 4px">${n} subscriber${n === 1 ? "" : "s"}</h1><p style="margin:0">${rest || "Mailing list"}</p></div>
+<div class="acts"><a class="btn line" href="/admin/subscribers.csv">Download CSV</a><a class="btn" href="https://resend.com/broadcasts" target="_blank" rel="noopener">Write an update</a></div></div>
+${rows.length ? `<table><thead><tr><th scope="col">Email</th><th scope="col">Status</th><th scope="col">Signed up</th></tr></thead><tbody>${rows
+    .map((s) => `<tr><td>${esc(s.email)}</td><td>${LABEL[s.status]}</td><td>${day(s.created_at)}</td></tr>`).join("")}</tbody></table>${total > rows.length ? `<p style="margin:16px 0 0">Showing the newest ${rows.length}. The CSV has all ${total}.</p>` : ""}`
+    : `<p style="margin:0">Nobody has signed up yet.</p>`}</div>`, { small: false });
+}

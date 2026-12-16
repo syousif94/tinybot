@@ -1,0 +1,19 @@
+# Deployed by Flare: the website and its mailing list. See site/README.md.
+zone: sammyy.dev
+services:
+  - host: tinybot.sammyy.dev
+    worker:
+      build: cd site && npm ci --no-audit --no-fund && npm run build
+      main: site/dist/index.js
+      watch: [site/src, site/public, site/migrations, site/build.mjs]
+      compatibility_date: 2026-11-01
+      vars:
+        PUBLIC_URL: https://tinybot.sammyy.dev
+        EMAIL_FROM: tinybot <tinybot@sammyy.dev>
+        RESEND_API_BASE: https://api.resend.com
+        RESEND_SEGMENT: TinyBot
+      secrets_file: .prod.vars        # ADMIN_EMAILS, and SECRETS_KEY from Flare; not in git
+      secrets: [tinybot/RESEND_API_KEY]   # Flare → Settings → Secrets; needs full access
+      generate: [SECRETS_KEY]
+      d1: { DB: { name: tinybot, migrations: ./site/migrations } }
+      crons: ["*/15 * * * *"]         # retries emails, syncs with Resend
