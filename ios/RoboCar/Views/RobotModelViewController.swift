@@ -19,11 +19,8 @@ private final class PassthroughStackView: UIStackView {
     }
 }
 
-final class RobotModelViewController: PanelViewController, UIDocumentPickerDelegate, UITableViewDataSource, UITableViewDelegate, UITableViewDragDelegate, UITableViewDropDelegate {
+final class RobotModelViewController: PanelViewController, UIDocumentPickerDelegate, UITableViewDataSource, UITableViewDelegate, UITableViewDragDelegate, UITableViewDropDelegate, UIGestureRecognizerDelegate {
     let motors: RobotRigMotorController
-    enum PresentationMode: Int { case control, editor }
-    private var presentationMode: PresentationMode
-    private let presentationSwitch = UISegmentedControl(items: ["Control", "Editor"])
     private var viewport = RobotModelSceneView()
     private let viewportHost = UIView()
     private let table = UITableView(frame: .zero, style: .plain)
@@ -52,13 +49,26 @@ final class RobotModelViewController: PanelViewController, UIDocumentPickerDeleg
     private let ikForwardValue = UILabel()
     private let ikSpacingValue = UILabel()
     private let ikFootnote = UILabel()
-    private let controlCard = UIView()
-    private let controlJointPicker = UIButton(type: .system)
-    private var controlJointMenuState: [String] = []
-    private let controlCardPath = UILabel()
-    private let controlAngleTitle = UILabel()
-    private let controlAngle = UISlider()
-    private let controlAngleValue = UILabel()
+    /// Position, Reset and Move for the selected joint. Pinned under the inspector's header, or floating while the inspector is hidden.
+    private let jointBar = UIStackView()
+    private let jointBarGlass = UIVisualEffectView(effect: UIGlassEffect(style: .regular))
+    private let jointBarTitle = UILabel()
+    private let jointBarSlider = UISlider()
+    private let jointBarValue = UILabel()
+    private let jointBarReset = UIButton(type: .system)
+    private let jointBarMove = UIButton(type: .system)
+    /// On narrow screens the inspector is a bottom sheet that rests at one of these heights.
+    private enum SheetDetent: CaseIterable { case collapsed, medium, full }
+    private var sheetDetent = SheetDetent.medium
+    private var sheetDragStart: CGFloat?
+    private var refreshAfterSheetDrag = false
+    private var sheetHeight: NSLayoutConstraint?
+    private let sheetGrabber = UIButton(type: .system)
+    private let sheetPan = UIPanGestureRecognizer()
+    private var isSheet = false
+    private var wasUsingViewport = false
+    private let groupRow = UIStackView()
+    private let topOverlay = PassthroughStackView()
     private static let iconButtonTag = 7301
     private let angle = UISlider()
     private let angleLabel = UILabel()
@@ -77,8 +87,7 @@ final class RobotModelViewController: PanelViewController, UIDocumentPickerDeleg
     private let errorBanner = UIStackView()
     private let errorLabel = UILabel()
     private var errorTimer: Timer?
-    private var errorEditorBottom: NSLayoutConstraint?
-    private var errorControlBottom: NSLayoutConstraint?
+    private var errorBottom: NSLayoutConstraint?
     private var errorDeadline: Date?
     private var actionButtons: [Selector: UIButton] = [:]
     private var document = RobotRigDocument(assetHash: "")
@@ -226,9 +235,8 @@ final class RobotModelViewController: PanelViewController, UIDocumentPickerDeleg
         required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
     }
 
-    init(motors: RobotRigMotorController, presentationMode: PresentationMode = .editor) {
+    init(motors: RobotRigMotorController) {
         self.motors = motors
-        self.presentationMode = presentationMode
         super.init(nibName: nil, bundle: nil)
         modalPresentationStyle = .fullScreen
     }
@@ -259,11 +267,6 @@ final class RobotModelViewController: PanelViewController, UIDocumentPickerDeleg
         view.backgroundColor = .systemBackground
         status.onChange = { [weak self] in self?.updateHeader() }
         status.text = "No model selected"
-        presentationSwitch.selectedSegmentIndex = presentationMode.rawValue
-        presentationSwitch.addTarget(self, action: #selector(presentationModeChanged), for: .valueChanged)
-        presentationSwitch.accessibilityLabel = "Model mode"
-        presentationSwitch.setContentCompressionResistancePriority(.required, for: .horizontal)
-        presentationSwitch.widthAnchor.constraint(greaterThanOrEqualToConstant: 150).isActive = true
         headerTitle.text = "3D Model"
         headerTitle.font = .systemFont(ofSize: 14, weight: .semibold)
         headerSubtitle.font = .systemFont(ofSize: 11)
@@ -277,13 +280,22 @@ final class RobotModelViewController: PanelViewController, UIDocumentPickerDeleg
             (#selector(libraryTapped), "books.vertical", "Library", "Library"),
             (#selector(undoTapped), "arrow.uturn.backward", "Undo", "Undo"),
             (#selector(redoTapped), "arrow.uturn.forward", "Redo", "Redo"),
-            (#selector(resetControlPose), "arrow.counterclockwise", "Reset Pose", "Reset"),
+            (#selector(resetPose), "arrow.counterclockwise", "Reset Pose", "Reset"),
             (#selector(frameTapped), "viewfinder", "Frame Model", "Frame"),
             (#selector(isolateTapped), "eye", "Isolate Parts", "Isolate"),
             (#selector(toggleMirror), "dot.radiowaves.left.and.right", "Mirror Robot", "Mirror"),
-            (#selector(shareModel), "square.and.arrow.up", "Share Model", "Share"),
-            (#selector(rigInspectorToggled), "sidebar.right", "Toggle Inspector", "Inspector")
+            (#selector(shareModel), "square.and.arrow.up", "Share Model", "Share")
         ] { iconButton(symbol, title, action, caption: caption) }
+        #if targetEnvironment(macCatalyst)
+        // The Mac share menu has no Save to Files, so offer saving beside it.
+        let shareButton = actionButtons[#selector(shareModel)]
+        shareButton?.removeTarget(self, action: #selector(shareModel), for: .touchUpInside)
+        shareButton?.showsMenuAsPrimaryAction = true
+        shareButton?.menu = UIMenu(children: [
+            UIAction(title: "Save As…", image: UIImage(systemName: "square.and.arrow.down")) { [weak self] _ in self?.saveModelFile() },
+            UIAction(title: "Share…", image: UIImage(systemName: "square.and.arrow.up")) { [weak self] _ in self?.shareModel() }
+        ])
+        #endif
         toolsStack.spacing = 8
         toolsStack.alignment = .center
         toolsStack.translatesAutoresizingMaskIntoConstraints = false
@@ -293,8 +305,10 @@ final class RobotModelViewController: PanelViewController, UIDocumentPickerDeleg
         toolsScroll.heightAnchor.constraint(equalToConstant: 60).isActive = true
         headerBar.backgroundColor = .clear
         let titlePill = glass(titleStack, insets: NSDirectionalEdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
-        let switchPill = glass(presentationSwitch, insets: NSDirectionalEdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4))
-        for item in [titlePill, switchPill, toolsSlot] as [UIView] {
+        // Outside the scrolling tools so the inspector can always be shown or hidden.
+        let inspectorPill = glass(iconButton("sidebar.right", "Toggle Inspector", #selector(rigInspectorToggled)),
+                                  insets: NSDirectionalEdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4))
+        for item in [titlePill, toolsSlot, inspectorPill] as [UIView] {
             item.translatesAutoresizingMaskIntoConstraints = false
             headerBar.addSubview(item)
         }
@@ -304,7 +318,7 @@ final class RobotModelViewController: PanelViewController, UIDocumentPickerDeleg
         // Clear the traffic lights; iPad-idiom Catalyst scales content to 77%, so the points needed are larger.
         let titleInset: CGFloat = traitCollection.userInterfaceIdiom == .mac ? 84 : 112
         let headerTop = headerGuide.topAnchor.constraint(equalTo: headerBar.topAnchor, constant: 6)
-        let toolsTrailing = toolsSlot.trailingAnchor.constraint(equalTo: headerGuide.trailingAnchor, constant: -12)
+        let inspectorTrailing = inspectorPill.trailingAnchor.constraint(equalTo: headerGuide.trailingAnchor, constant: -12)
         #else
         let titleInset: CGFloat = 12
         let headerTop = headerGuide.topAnchor.constraint(equalTo: headerBar.safeAreaLayoutGuide.topAnchor, constant: 4)
@@ -316,10 +330,8 @@ final class RobotModelViewController: PanelViewController, UIDocumentPickerDeleg
             closePill.trailingAnchor.constraint(equalTo: headerGuide.trailingAnchor, constant: -12),
             closePill.centerYAnchor.constraint(equalTo: headerGuide.centerYAnchor)
         ])
-        let toolsTrailing = toolsSlot.trailingAnchor.constraint(equalTo: closePill.leadingAnchor, constant: -8)
+        let inspectorTrailing = inspectorPill.trailingAnchor.constraint(equalTo: closePill.leadingAnchor, constant: -8)
         #endif
-        let centeredSwitch = switchPill.centerXAnchor.constraint(equalTo: headerGuide.centerXAnchor)
-        centeredSwitch.priority = UILayoutPriority(700)
         let emptyTools = toolsSlot.widthAnchor.constraint(equalToConstant: 0)
         emptyTools.priority = UILayoutPriority(1)
         NSLayoutConstraint.activate([
@@ -330,11 +342,10 @@ final class RobotModelViewController: PanelViewController, UIDocumentPickerDeleg
             headerGuide.heightAnchor.constraint(equalToConstant: 52),
             titlePill.leadingAnchor.constraint(equalTo: headerGuide.leadingAnchor, constant: titleInset),
             titlePill.centerYAnchor.constraint(equalTo: headerGuide.centerYAnchor),
-            centeredSwitch,
-            switchPill.centerYAnchor.constraint(equalTo: headerGuide.centerYAnchor),
-            switchPill.leadingAnchor.constraint(greaterThanOrEqualTo: titlePill.trailingAnchor, constant: 12),
-            toolsSlot.leadingAnchor.constraint(greaterThanOrEqualTo: switchPill.trailingAnchor, constant: 12),
-            toolsTrailing,
+            inspectorTrailing,
+            inspectorPill.centerYAnchor.constraint(equalTo: headerGuide.centerYAnchor),
+            toolsSlot.leadingAnchor.constraint(greaterThanOrEqualTo: titlePill.trailingAnchor, constant: 8),
+            toolsSlot.trailingAnchor.constraint(equalTo: inspectorPill.leadingAnchor, constant: -8),
             emptyTools,
             toolsSlot.topAnchor.constraint(equalTo: headerGuide.topAnchor),
             toolsSlot.bottomAnchor.constraint(equalTo: headerGuide.bottomAnchor)
@@ -358,7 +369,7 @@ final class RobotModelViewController: PanelViewController, UIDocumentPickerDeleg
             viewportModeLabel.heightAnchor.constraint(greaterThanOrEqualToConstant: 26)
         ])
         setupJointCard()
-        setupControlCard()
+        setupJointBar()
         errorBanner.translatesAutoresizingMaskIntoConstraints = false
         errorBanner.axis = .horizontal
         errorBanner.alignment = .center
@@ -374,10 +385,9 @@ final class RobotModelViewController: PanelViewController, UIDocumentPickerDeleg
         errorLabel.numberOfLines = 0
         errorBanner.addArrangedSubview(errorLabel)
         viewportHost.addSubview(errorBanner)
-        errorEditorBottom = errorBanner.bottomAnchor.constraint(equalTo: viewportHost.safeAreaLayoutGuide.bottomAnchor, constant: -8)
-        errorControlBottom = errorBanner.bottomAnchor.constraint(equalTo: controlCard.topAnchor, constant: -8)
+        errorBottom = errorBanner.bottomAnchor.constraint(equalTo: viewportHost.bottomAnchor, constant: -8)
         NSLayoutConstraint.activate([
-            errorEditorBottom!,
+            errorBottom!,
             errorBanner.centerXAnchor.constraint(equalTo: viewportHost.centerXAnchor),
             errorBanner.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
             errorBanner.widthAnchor.constraint(equalTo: viewportHost.widthAnchor, constant: -24)
@@ -545,16 +555,15 @@ final class RobotModelViewController: PanelViewController, UIDocumentPickerDeleg
             inspector.trailingAnchor.constraint(equalTo: inspectorScroll.contentLayoutGuide.trailingAnchor),
             inspector.widthAnchor.constraint(equalTo: inspectorScroll.frameLayoutGuide.widthAnchor)
         ])
-        let groupRow = UIStackView(arrangedSubviews: [groupButton, UIView(),
-                                                      iconButton("ellipsis.circle", "Group Settings", #selector(groupSettings))])
+        for item in [groupButton, UIView(), iconButton("ellipsis.circle", "Group Settings", #selector(groupSettings))] { groupRow.addArrangedSubview(item) }
         groupRow.alignment = .center
         groupRow.spacing = 8
         groupRow.isLayoutMarginsRelativeArrangement = true
         groupRow.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 10, leading: 16, bottom: 2, trailing: 8)
         groupButton.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         sidebar.axis = .vertical
-        sidebar.addArrangedSubview(groupRow)
-        sidebar.addArrangedSubview(inspectorScroll)
+        setupSheet()
+        for item in [sheetGrabber, groupRow, jointBar, inspectorScroll] { sidebar.addArrangedSubview(item) }
         groupRow.heightAnchor.constraint(equalToConstant: 46).isActive = true
         sidebar.backgroundColor = .clear
         sidebarGlass.effect = UIGlassEffect(style: .regular)
@@ -587,7 +596,7 @@ final class RobotModelViewController: PanelViewController, UIDocumentPickerDeleg
             breadcrumbBar.widthAnchor.constraint(lessThanOrEqualTo: viewportHost.widthAnchor, constant: -32)
         ])
         // The 3D view runs edge to edge under floating glass controls.
-        let topOverlay = PassthroughStackView(arrangedSubviews: [headerBar, toolsScroll])
+        for item in [headerBar, toolsScroll] { topOverlay.addArrangedSubview(item) }
         topOverlay.axis = .vertical
         for item in [viewportHost, sidebarGlass, topOverlay] as [UIView] {
             item.translatesAutoresizingMaskIntoConstraints = false
@@ -613,14 +622,15 @@ final class RobotModelViewController: PanelViewController, UIDocumentPickerDeleg
             sidebarGlass.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -12),
             sidebarGlass.widthAnchor.constraint(equalToConstant: 320)
         ]
+        sheetHeight = sidebarGlass.heightAnchor.constraint(equalToConstant: 360)
         sidebarNarrow = [
-            sidebarGlass.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 12),
-            sidebarGlass.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -12),
-            sidebarGlass.heightAnchor.constraint(equalToConstant: 360)
+            sidebarGlass.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 8),
+            sidebarGlass.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -8),
+            sheetHeight!
         ]
         NSLayoutConstraint.activate(sidebarWide)
         layoutTools()
-        placeTools(compact: false)
+        placeTools(compact: traitCollection.userInterfaceIdiom == .phone)
         motors.onChange = { [weak self] in self?.motorUpdate() }
         NotificationCenter.default.addObserver(self, selector: #selector(libraryChanged), name: .robotModelLibraryChanged, object: nil)
         do { try RobotModelStorage.library.migrate() }
@@ -636,18 +646,18 @@ final class RobotModelViewController: PanelViewController, UIDocumentPickerDeleg
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         let wide = view.bounds.width >= 700 || view.bounds.width > view.bounds.height
-        // Move the tool groups to their own scrolling row when they don't fit beside the centered mode switch.
+        // Move the tool groups to their own scrolling row when they don't fit between the title and the trailing buttons.
         let toolsWidth = toolsStack.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize).width
         #if targetEnvironment(macCatalyst)
-        let trailingReserve: CGFloat = 12
+        let reserved: CGFloat = 112 + 180 + 80
         #else
-        let trailingReserve: CGFloat = 64
+        let reserved: CGFloat = 12 + 180 + 124
         #endif
-        let beside = view.bounds.width / 2 - presentationSwitch.intrinsicContentSize.width / 2 - 20 - trailingReserve
-        placeTools(compact: toolsWidth > beside)
+        placeTools(compact: toolsWidth > view.safeAreaLayoutGuide.layoutFrame.width - reserved)
+        isSheet = !wide
         NSLayoutConstraint.deactivate(wide ? sidebarNarrow : sidebarWide)
         NSLayoutConstraint.activate(wide ? sidebarWide : sidebarNarrow)
-        sidebarNarrow.last?.constant = min(420, view.bounds.height * 0.5)
+        layoutSheet()
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -687,33 +697,22 @@ final class RobotModelViewController: PanelViewController, UIDocumentPickerDeleg
     private var activeMotorBinding: RobotRigMotorBinding? { activeGroup.flatMap { document.motorBinding(for: $0) } }
     private var partIDs: Set<String> { Set(viewport.parts.map(\.id)) }
     private var canEditTree: Bool {
-        presentationMode == .editor && assetURL != nil && !motors.isArmed && !importing && !pickingAxis && !movingAxis && !pickingIK && ikTarget == nil
+        assetURL != nil && !motors.isArmed && !importing && !pickingAxis && !movingAxis && !pickingIK && ikTarget == nil
     }
 
-    @objc private func presentationModeChanged() {
-        viewport.cancelAxisDrag()
+    @objc private func resetPose() { resetPreview() }
+
+    /// Returns the selected joint to rest, or its whole chain while its IK target is active.
+    private func resetJoint() {
+        guard let group = activeGroup, !motors.isArmed, !importing, !mirroring else { return }
+        let resumeIK = ikTarget != nil
+        let chain = resumeIK ? (try? document.ikChain(for: group.id)) ?? [group] : [group]
         stopIK()
-        motors.disarm()
+        viewport.cancelAxisDrag()
         movingAxis = false
-        pickingAxis = false
-        pickingIK = false
-        pendingSurface = nil
-        isolated = false
-        presentationMode = PresentationMode(rawValue: presentationSwitch.selectedSegmentIndex) ?? .control
-        selected.removeAll()
-        layoutTools()
-        refresh()
-        view.setNeedsLayout()
+        for joint in chain { angles[document.motionSource(for: joint).id] = nil }
+        if resumeIK { toggleIK() } else { refresh() }
     }
-
-    func setPresentationMode(_ mode: PresentationMode) {
-        loadViewIfNeeded()
-        guard presentationMode != mode else { return }
-        presentationSwitch.selectedSegmentIndex = mode.rawValue
-        presentationModeChanged()
-    }
-
-    @objc private func resetControlPose() { resetPreview() }
 
     private static let smallFont = UIConfigurationTextAttributesTransformer { incoming in
         var attributes = incoming
@@ -791,11 +790,9 @@ final class RobotModelViewController: PanelViewController, UIDocumentPickerDeleg
 
     private func layoutTools() {
         toolsStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        let control = presentationMode == .control
-        let groups: [[Selector]] = control
-            ? [[#selector(libraryTapped)], [#selector(resetControlPose), #selector(frameTapped)], [#selector(toggleMirror)], [#selector(shareModel)]]
-            : [[#selector(importTapped), #selector(libraryTapped)], [#selector(undoTapped), #selector(redoTapped)],
-               [#selector(frameTapped), #selector(isolateTapped)], [#selector(toggleMirror), #selector(shareModel)], [#selector(rigInspectorToggled)]]
+        let groups: [[Selector]] = [[#selector(importTapped), #selector(libraryTapped)], [#selector(undoTapped), #selector(redoTapped)],
+                                    [#selector(resetPose), #selector(frameTapped), #selector(isolateTapped)],
+                                    [#selector(toggleMirror), #selector(shareModel)]]
         for selectors in groups {
             let group = UIStackView(arrangedSubviews: selectors.compactMap { actionButtons[$0] })
             group.heightAnchor.constraint(equalToConstant: 44).isActive = true
@@ -825,6 +822,8 @@ final class RobotModelViewController: PanelViewController, UIDocumentPickerDeleg
             ])
         }
         toolsScroll.isHidden = !compact
+        // Moving the tools during a layout pass can leave the title without its size constraints.
+        for label in [headerTitle, headerSubtitle] { label.invalidateIntrinsicContentSize() }
     }
 
     /// Full-width list action like a Settings row: leading symbol and tinted title, so labels never clip beside other buttons.
@@ -1015,77 +1014,217 @@ final class RobotModelViewController: PanelViewController, UIDocumentPickerDeleg
 
     @objc private func rigInspectorToggled() {
         sidebarVisible.toggle()
+        if sidebarVisible, sheetDetent == .collapsed { sheetDetent = .medium }
         refresh()
+        view.setNeedsLayout()
     }
 
-    private func setupControlCard() {
-        controlCard.translatesAutoresizingMaskIntoConstraints = false
-        controlCard.backgroundColor = .clear
-        let cardGlass = UIVisualEffectView(effect: UIGlassEffect(style: .regular))
-        cardGlass.cornerConfiguration = .capsule()
-        cardGlass.translatesAutoresizingMaskIntoConstraints = false
-        controlCard.addSubview(cardGlass)
+    // MARK: - Inspector sheet (narrow screens)
+
+    private func setupSheet() {
+        let bar = UIView()
+        bar.backgroundColor = .tertiaryLabel
+        bar.layer.cornerRadius = 2.5
+        bar.isUserInteractionEnabled = false
+        bar.translatesAutoresizingMaskIntoConstraints = false
+        sheetGrabber.addSubview(bar)
         NSLayoutConstraint.activate([
-            cardGlass.topAnchor.constraint(equalTo: controlCard.topAnchor),
-            cardGlass.bottomAnchor.constraint(equalTo: controlCard.bottomAnchor),
-            cardGlass.leadingAnchor.constraint(equalTo: controlCard.leadingAnchor),
-            cardGlass.trailingAnchor.constraint(equalTo: controlCard.trailingAnchor)
+            bar.widthAnchor.constraint(equalToConstant: 36),
+            bar.heightAnchor.constraint(equalToConstant: 5),
+            bar.centerXAnchor.constraint(equalTo: sheetGrabber.centerXAnchor),
+            bar.centerYAnchor.constraint(equalTo: sheetGrabber.centerYAnchor),
+            sheetGrabber.heightAnchor.constraint(equalToConstant: 18)
         ])
-        var pickerConfiguration = UIButton.Configuration.plain()
-        pickerConfiguration.image = UIImage(systemName: "chevron.up.chevron.down")
-        pickerConfiguration.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 9, weight: .semibold)
-        pickerConfiguration.imagePlacement = .trailing
-        pickerConfiguration.imagePadding = 6
-        pickerConfiguration.baseForegroundColor = .label
-        pickerConfiguration.contentInsets = NSDirectionalEdgeInsets(top: 2, leading: 0, bottom: 2, trailing: 0)
-        pickerConfiguration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
-            var attributes = incoming
-            attributes.font = .systemFont(ofSize: 13, weight: .semibold)
-            return attributes
+        sheetGrabber.accessibilityLabel = "Resize Inspector"
+        sheetGrabber.addAction(UIAction { [weak self] _ in
+            guard let self else { return }
+            self.setSheetDetent(self.sheetDetent == .medium ? .full : .medium)
+        }, for: .touchUpInside)
+        sheetPan.addTarget(self, action: #selector(sheetPanned(_:)))
+        sheetPan.delegate = self
+        sidebarGlass.addGestureRecognizer(sheetPan)
+        inspectorScroll.panGestureRecognizer.require(toFail: sheetPan)
+    }
+
+    /// Room between the header and the bottom edge (or keyboard).
+    private var sheetFullHeight: CGFloat {
+        max(0, view.keyboardLayoutGuide.layoutFrame.minY - 12 - headerBar.frame.maxY - 4)
+    }
+
+    private func sheetHeight(for detent: SheetDetent) -> CGFloat {
+        let joint = jointBar.isHidden || jointBar.superview !== sidebar ? 0
+            : jointBar.systemLayoutSizeFitting(CGSize(width: max(sidebar.bounds.width, 200), height: 0),
+                                               withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel).height
+        // Keep the collapsed row clear of the home indicator.
+        let collapsed = 4 + 18 + 46 + joint + max(6, view.safeAreaInsets.bottom - 12)
+        let height: CGFloat = switch detent {
+        case .collapsed: collapsed
+        case .medium: max(collapsed, min(420, view.bounds.height * 0.5))
+        case .full: .greatestFiniteMagnitude
         }
-        controlJointPicker.configuration = pickerConfiguration
-        controlJointPicker.showsMenuAsPrimaryAction = true
-        controlJointPicker.contentHorizontalAlignment = .leading
-        controlJointPicker.accessibilityLabel = "Joint"
-        controlCardPath.font = .systemFont(ofSize: 11)
-        controlCardPath.textColor = .secondaryLabel
-        let titles = UIStackView(arrangedSubviews: [controlJointPicker, controlCardPath])
-        titles.axis = .vertical
-        titles.alignment = .leading
-        titles.spacing = 1
-        titles.setContentHuggingPriority(.required, for: .horizontal)
-        controlAngleTitle.font = .systemFont(ofSize: 12)
-        controlAngleTitle.textColor = .secondaryLabel
-        controlAngleTitle.setContentHuggingPriority(.required, for: .horizontal)
-        controlAngle.accessibilityLabel = "Joint position"
-        controlAngle.addTarget(self, action: #selector(controlAngleChanged), for: .valueChanged)
-        controlAngleValue.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
-        controlAngleValue.textAlignment = .right
-        controlAngleValue.widthAnchor.constraint(greaterThanOrEqualToConstant: 56).isActive = true
-        controlAngle.widthAnchor.constraint(greaterThanOrEqualToConstant: 120).isActive = true
-        let content = UIStackView(arrangedSubviews: [titles, controlAngleTitle, controlAngle, controlAngleValue])
-        content.alignment = .center
-        content.spacing = 12
-        content.isLayoutMarginsRelativeArrangement = true
-        content.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 10, leading: 24, bottom: 10, trailing: 24)
-        content.translatesAutoresizingMaskIntoConstraints = false
-        controlCard.addSubview(content)
-        viewportHost.addSubview(controlCard)
-        let preferredWidth = controlCard.widthAnchor.constraint(equalToConstant: 520)
-        preferredWidth.priority = .defaultHigh
+        return min(height, sheetFullHeight)
+    }
+
+    private func setSheetDetent(_ detent: SheetDetent, velocity: CGFloat = 0) {
+        sheetDetent = detent
+        sheetGrabber.accessibilityValue = detent == .full ? "Full height" : detent == .medium ? "Half height" : "Collapsed"
+        guard isSheet else { return }
+        view.setNeedsLayout()
+        UIView.animate(withDuration: 0.4, delay: 0, usingSpringWithDamping: 0.88, initialSpringVelocity: velocity,
+                       options: [.allowUserInteraction, .beginFromCurrentState]) { self.view.layoutIfNeeded() }
+    }
+
+    @objc private func sheetPanned(_ gesture: UIPanGestureRecognizer) {
+        let range = sheetHeight(for: .collapsed)...max(sheetHeight(for: .collapsed), sheetHeight(for: .full))
+        switch gesture.state {
+        case .began:
+            sheetDragStart = sheetHeight?.constant
+        case .changed:
+            guard let start = sheetDragStart else { return }
+            let wanted = start - gesture.translation(in: view).y
+            let limited = min(max(wanted, range.lowerBound), range.upperBound)
+            // Resist past the ends instead of stopping dead.
+            sheetHeight?.constant = limited + (wanted - limited) * 0.12
+            updateSheetOverlap()
+        case .ended, .cancelled, .failed:
+            guard sheetDragStart != nil else { return }
+            sheetDragStart = nil
+            let height = sheetHeight?.constant ?? 0
+            let speed = -gesture.velocity(in: view).y
+            let projected = height + speed * 0.18
+            let target = SheetDetent.allCases.min { abs(sheetHeight(for: $0) - projected) < abs(sheetHeight(for: $1) - projected) } ?? .medium
+            let distance = abs(sheetHeight(for: target) - height)
+            setSheetDetent(target, velocity: distance > 1 ? min(abs(speed) / distance, 8) : 0)
+            if refreshAfterSheetDrag {
+                refreshAfterSheetDrag = false
+                DispatchQueue.main.async { [weak self] in self?.refresh() }
+            }
+        default: break
+        }
+    }
+
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard gestureRecognizer === sheetPan else { return true }
+        guard isSheet else { return false }
+        let velocity = sheetPan.velocity(in: view)
+        guard abs(velocity.y) > abs(velocity.x) else { return false }
+        let translation = sheetPan.translation(in: sidebarGlass), location = sheetPan.location(in: sidebarGlass)
+        let start = CGPoint(x: location.x - translation.x, y: location.y - translation.y)
+        var touched = sidebarGlass.hitTest(start, with: nil)
+        while let item = touched, item !== sidebarGlass {
+            if item is UISlider || item === table { return false }
+            touched = item.superview
+        }
+        guard inspectorScroll.convert(inspectorScroll.bounds, to: sidebarGlass).contains(start) else { return true }
+        // From the content, behave like a system sheet: grow or shrink only while scrolled to the top.
+        return inspectorScroll.contentOffset.y <= 0 && (velocity.y > 0 || sheetDetent != .full)
+    }
+
+    private func layoutSheet() {
+        sheetGrabber.isHidden = !isSheet
+        actionButtons[#selector(rigInspectorToggled)]?.configuration?.image = UIImage(systemName: isSheet ? "rectangle.bottomthird.inset.filled" : "sidebar.right")
+        if sheetDragStart == nil {
+            let height = sheetHeight(for: sheetDetent)
+            if let sheetHeight, abs(sheetHeight.constant - height) > 0.5 { sheetHeight.constant = height }
+            let sheetShown = isSheet && sidebarVisible
+            let floating = jointBarGlass.isHidden ? 0 : jointBarGlass.bounds.height + 16 + view.safeAreaInsets.bottom
+            let covered = sheetShown ? height + 12 : floating
+            errorBottom?.constant = -(max(covered, view.safeAreaInsets.bottom) + 8)
+            // At full height the model is hidden anyway, so keep its framing for when the sheet comes back down.
+            if !sheetShown || sheetDetent != .full {
+                viewport.framingInsets = isSheet ? UIEdgeInsets(top: topOverlay.frame.maxY, left: 0, bottom: covered, right: 0) : .zero
+            }
+        }
+        updateSheetOverlap()
+    }
+
+    /// Fades the tools row out as the sheet slides over it, and the inspector's content as the sheet collapses.
+    private func updateSheetOverlap() {
+        let top = view.keyboardLayoutGuide.layoutFrame.minY - 12 - (sheetHeight?.constant ?? 0)
+        let row = toolsScroll.convert(toolsScroll.bounds, to: view)
+        toolsScroll.alpha = isSheet && sidebarVisible && row.height > 0 ? min(max((top - row.midY) / (row.height / 2), 0), 1) : 1
+        // Only the pinned rows fit while collapsed, so nothing should peek out below them.
+        inspectorScroll.alpha = isSheet ? min(max(((sheetHeight?.constant ?? 0) - sheetHeight(for: .collapsed)) / 60, 0), 1) : 1
+    }
+
+    // MARK: - Joint bar
+
+    private func setupJointBar() {
+        jointBarTitle.font = .systemFont(ofSize: 13, weight: .semibold)
+        jointBarTitle.lineBreakMode = .byTruncatingTail
+        jointBarTitle.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        for (button, symbol, action) in [
+            (jointBarReset, "arrow.counterclockwise", UIAction { [weak self] _ in self?.resetJoint() }),
+            (jointBarMove, "move.3d", UIAction { [weak self] _ in
+                guard let self else { return }
+                if self.motors.isArmed { self.moveMotor() } else { self.toggleMoveAxis() }
+            })
+        ] {
+            var configuration = UIButton.Configuration.gray()
+            configuration.image = UIImage(systemName: symbol)
+            configuration.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 11, weight: .medium)
+            configuration.imagePadding = 4
+            configuration.cornerStyle = .capsule
+            configuration.baseForegroundColor = .label
+            configuration.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 10, bottom: 6, trailing: 10)
+            configuration.titleTextAttributesTransformer = Self.smallFont
+            button.configuration = configuration
+            button.setContentCompressionResistancePriority(.required, for: .horizontal)
+            button.addAction(action, for: .touchUpInside)
+        }
+        jointBarReset.configuration?.title = "Reset"
+        jointBarReset.accessibilityLabel = "Reset Joint"
+        jointBarSlider.accessibilityLabel = "Joint position"
+        jointBarSlider.addAction(UIAction { [weak self] _ in
+            guard let self else { return }
+            self.angle.value = self.jointBarSlider.value
+            self.angleChanged()
+        }, for: .valueChanged)
+        jointBarValue.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+        jointBarValue.textAlignment = .right
+        jointBarValue.widthAnchor.constraint(greaterThanOrEqualToConstant: 60).isActive = true
+        jointBarValue.setContentCompressionResistancePriority(.required, for: .horizontal)
+        let buttons = UIStackView(arrangedSubviews: [jointBarTitle, UIView(), jointBarReset, jointBarMove])
+        buttons.alignment = .center
+        buttons.spacing = 8
+        let position = UIStackView(arrangedSubviews: [jointBarSlider, jointBarValue])
+        position.alignment = .center
+        position.spacing = 10
+        jointBar.axis = .vertical
+        jointBar.spacing = 4
+        jointBar.isLayoutMarginsRelativeArrangement = true
+        jointBar.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16)
+        for item in [buttons, position] { jointBar.addArrangedSubview(item) }
+        jointBarGlass.cornerConfiguration = .corners(radius: .fixed(22))
+        jointBarGlass.translatesAutoresizingMaskIntoConstraints = false
+        viewportHost.addSubview(jointBarGlass)
+        let width = jointBarGlass.widthAnchor.constraint(equalToConstant: 460)
+        width.priority = .defaultHigh
         NSLayoutConstraint.activate([
-            content.topAnchor.constraint(equalTo: controlCard.topAnchor),
-            content.bottomAnchor.constraint(equalTo: controlCard.bottomAnchor),
-            content.leadingAnchor.constraint(equalTo: controlCard.leadingAnchor),
-            content.trailingAnchor.constraint(equalTo: controlCard.trailingAnchor),
-            controlCard.centerXAnchor.constraint(equalTo: viewportHost.centerXAnchor),
-            controlCard.bottomAnchor.constraint(equalTo: viewportHost.safeAreaLayoutGuide.bottomAnchor, constant: -20),
-            controlCard.widthAnchor.constraint(lessThanOrEqualTo: viewportHost.widthAnchor, constant: -24),
-            preferredWidth
+            jointBarGlass.centerXAnchor.constraint(equalTo: viewportHost.centerXAnchor),
+            jointBarGlass.bottomAnchor.constraint(equalTo: viewportHost.safeAreaLayoutGuide.bottomAnchor, constant: -16),
+            jointBarGlass.widthAnchor.constraint(lessThanOrEqualTo: viewportHost.widthAnchor, constant: -24),
+            width
         ])
     }
 
-    private var controlJoints: [RobotRigGroup] { document.groups.filter { $0.axis != nil && $0.linear?.sourceID == nil } }
+    private func placeJointBar() {
+        jointBarGlass.isHidden = sidebarVisible || jointBar.isHidden
+        if sidebarVisible {
+            guard jointBar.superview !== sidebar else { return }
+            jointBar.removeFromSuperview()
+            sidebar.insertArrangedSubview(jointBar, at: 2)
+        } else if jointBar.superview !== jointBarGlass.contentView {
+            jointBar.removeFromSuperview()
+            jointBar.translatesAutoresizingMaskIntoConstraints = false
+            let host = jointBarGlass.contentView
+            host.addSubview(jointBar)
+            NSLayoutConstraint.activate([
+                jointBar.topAnchor.constraint(equalTo: host.topAnchor), jointBar.bottomAnchor.constraint(equalTo: host.bottomAnchor),
+                jointBar.leadingAnchor.constraint(equalTo: host.leadingAnchor), jointBar.trailingAnchor.constraint(equalTo: host.trailingAnchor)
+            ])
+        }
+    }
 
     private func ancestry(of group: RobotRigGroup) -> [RobotRigGroup] {
         var chain: [RobotRigGroup] = []
@@ -1101,19 +1240,10 @@ final class RobotModelViewController: PanelViewController, UIDocumentPickerDeleg
         group.name.prefix(1).uppercased() + group.name.dropFirst()
     }
 
-    @objc private func controlAngleChanged() {
-        guard activeGroup?.axis != nil, !motors.isArmed, !mirroring, !importing else { refresh(); return }
-        if ikTarget != nil { stopIK() }
-        angle.value = controlAngle.value
-        angleChanged()
-    }
-
     private func updateHeader() {
         let message = status.text ?? ""
         if importing || importError != nil {
             headerSubtitle.text = message
-        } else if presentationMode == .control {
-            headerSubtitle.text = mirroring ? "Preview · mirroring robot" : "Preview · not mirroring"
         } else if !message.isEmpty {
             headerSubtitle.text = message
         } else {
@@ -1139,23 +1269,16 @@ final class RobotModelViewController: PanelViewController, UIDocumentPickerDeleg
         ])
         viewport.onPick = { [weak self] part, triangle in
             guard let self else { return }
-            if self.presentationMode == .control {
-                if let group = self.document.groups.first(where: { $0.ikHelper != nil && $0.parts.contains(part) }) {
-                    self.selectGroup(group.id)
-                }
-            } else {
-                self.picked(part: part, triangle: triangle)
-            }
+            self.picked(part: part, triangle: triangle)
         }
         viewport.onAxisMove = { [weak self] axis, state in self?.axisMoved(axis, state: state) }
         viewport.onIKDragBegan = { [weak self] in self?.ikDragAngles = self?.angles }
         viewport.onIKMove = { [weak self] target, state in self?.moveIK(target, state: state) }
-        viewport.onControlTargetPick = { [weak self] id in self?.selectGroup(id) }
         viewport.onJointPick = { [weak self] id in self?.jointPicked(id) }
         viewport.onArrowPick = { [weak self] id in self?.selectGroup(id) }
         viewport.onArrowDrag = { [weak self] id, delta, state in self?.arrowDragged(id, delta: delta, state: state) }
         viewport.onEmptyPick = { [weak self] in
-            guard let self, self.presentationMode == .editor, !self.motors.isArmed, !self.importing else { return }
+            guard let self, !self.motors.isArmed, !self.importing else { return }
             if self.pendingJaws != nil {
                 self.pickingAxis = false
                 self.status.text = nil
@@ -1167,9 +1290,6 @@ final class RobotModelViewController: PanelViewController, UIDocumentPickerDeleg
         }
         viewport.hoverParts = { [weak self] part in
             guard let self, !self.motors.isArmed, !self.importing else { return [] }
-            if self.presentationMode == .control {
-                return self.document.groups.first { $0.ikHelper != nil && $0.parts.contains(part) }?.parts ?? []
-            }
             guard !self.movingAxis else { return [] }
             if self.pickingAxis && self.pendingJaws != nil { return [part] }
             if self.pickingAxis || self.pickingIK { return self.activeGroup?.parts.contains(part) == true ? [part] : [] }
@@ -1179,22 +1299,16 @@ final class RobotModelViewController: PanelViewController, UIDocumentPickerDeleg
     }
 
     private func refresh() {
-        let control = presentationMode == .control
-        sidebarGlass.isHidden = control || !sidebarVisible
-        breadcrumbBar.isHidden = control || sidebarVisible || activeGroup == nil
-        viewport.controlPicking = control
-        viewport.controlDragParts = activeGroup?.parts ?? []
+        sidebarGlass.isHidden = !sidebarVisible
+        // A selected joint shows the joint bar there instead.
+        breadcrumbBar.isHidden = sidebarVisible || activeGroup == nil || activeGroup?.axis != nil
+        viewport.ikDragParts = activeGroup?.parts ?? []
         let targets = document.groups.filter { $0.ikHelper != nil }
-        actionButtons[#selector(resetControlPose)]?.isEnabled = assetURL != nil && !importing
+        actionButtons[#selector(resetPose)]?.isEnabled = assetURL != nil && !importing
         actionButtons[#selector(rigInspectorToggled)]?.configuration?.baseForegroundColor = sidebarVisible ? .tintColor : .label
         actionButtons[#selector(toggleMirror)]?.configuration?.baseForegroundColor = mirroring ? .systemGreen : .label
         actionButtons[#selector(toggleMirror)]?.configuration?.title = mirroring ? "Stop" : "Mirror"
         actionButtons[#selector(isolateTapped)]?.configuration?.image = UIImage(systemName: isolated ? "eye.fill" : "eye")
-        viewport.showControlTargets(control ? targets.compactMap { group in
-            guard group.id != activeGroupID || ikTarget == nil,
-                  let endpoint = document.ikEndpoint(for: group.id, angles: angles) else { return nil }
-            return (group.id, endpoint)
-        } : [])
         if motors.isArmed || importing || activeGroup == nil {
             ikTarget = nil
             pickingIK = false
@@ -1212,8 +1326,6 @@ final class RobotModelViewController: PanelViewController, UIDocumentPickerDeleg
         viewport.update(document: document, angles: angles, selected: selected, isolated: isolated, colliding: collisionPartIDs, hidden: hiddenParts)
         if let target = ikTarget, let group = activeGroup, let endpoint = document.ikEndpoint(for: group.id, angles: angles) {
             viewport.showIK(target: target, endpoint: endpoint, parts: group.parts)
-        } else if control {
-            viewport.showAxis(nil)
         } else if let pendingSurface {
             viewport.showAxis(pendingSurface.1.axis, surface: pendingSurface.1, partID: pendingSurface.0)
         } else {
@@ -1229,38 +1341,14 @@ final class RobotModelViewController: PanelViewController, UIDocumentPickerDeleg
         let unit = activeGroup?.linear == nil ? "°" : " mm"
         angleLabel.text = motors.isArmed ? String(format: "%.2f%@\n→ %.2f%@", measured, unit, angle.value, unit) : String(format: "%.2f%@", measured, unit)
         angleLabel.accessibilityLabel = "Joint position in \(activeGroup?.linear == nil ? "degrees" : "millimeters"), tap to enter a value"
-        let joints = controlJoints
-        controlCard.isHidden = !control || assetURL == nil || joints.isEmpty
-        if let joint = activeGroup {
-            controlJointPicker.configuration?.title = displayName(joint)
-            let path = ancestry(of: joint).suffix(2).map(\.name).joined(separator: " › ")
-            controlCardPath.text = path.isEmpty ? "Model root" : path
-        } else {
-            controlJointPicker.configuration?.title = "Choose a joint"
-            controlCardPath.text = "Pick from the list or tap a target"
-        }
-        // Rebuilding the menu on every telemetry refresh would close it while open.
-        let menuState = joints.map { "\($0.id)\($0.name)\($0.parentID?.uuidString ?? "")" } + [activeGroupID?.uuidString ?? ""]
-        if menuState != controlJointMenuState {
-            controlJointMenuState = menuState
-            controlJointPicker.menu = UIMenu(children: joints.map { joint in
-                let action = UIAction(title: displayName(joint), state: joint.id == activeGroupID ? .on : .off) { [weak self] _ in
-                    self?.selectGroup(joint.id)
-                }
-                action.subtitle = ancestry(of: joint).map(\.name).joined(separator: " › ")
-                return action
-            })
-        }
-        controlJointPicker.isEnabled = !importing && !joints.isEmpty
-        controlAngleTitle.text = activeGroup?.linear == nil ? "Angle" : "Travel"
-        controlAngle.minimumValue = angle.minimumValue
-        controlAngle.maximumValue = angle.maximumValue
-        controlAngle.isEnabled = control && activeGroup?.axis != nil && !motors.isArmed && !mirroring && !importing
-        if !controlAngle.isTracking { controlAngle.value = measured }
-        controlAngleValue.text = activeGroup?.axis == nil ? "—" : String(format: "%.1f%@", measured, unit)
-        errorEditorBottom?.isActive = false
-        errorControlBottom?.isActive = false
-        (controlCard.isHidden ? errorEditorBottom : errorControlBottom)?.isActive = true
+        jointBar.isHidden = activeGroup?.axis == nil
+        placeJointBar()
+        jointBarTitle.text = activeGroup.map(displayName)
+        jointBarSlider.minimumValue = angle.minimumValue
+        jointBarSlider.maximumValue = angle.maximumValue
+        jointBarSlider.isEnabled = angle.isEnabled && !pickingAxis && !movingAxis && !pickingIK && (!mirroring || motors.isArmed)
+        if !jointBarSlider.isTracking { jointBarSlider.value = angle.value }
+        jointBarValue.text = (motors.isArmed ? "→ " : "") + String(format: "%.1f%@", angle.value, unit)
         let crumbs = ["Rig Groups"] + (activeGroup.map { ancestry(of: $0).map(\.name) + [$0.name] } ?? [])
         let breadcrumb = NSMutableAttributedString(string: crumbs.dropLast().map { $0 + "  ›  " }.joined())
         breadcrumb.append(NSAttributedString(string: crumbs.last ?? "", attributes: [
@@ -1292,15 +1380,14 @@ final class RobotModelViewController: PanelViewController, UIDocumentPickerDeleg
         updateAction(#selector(editModelUnits), enabled: editable)
         let scale = document.millimetersPerModelUnit
         actionButtons[#selector(editModelUnits)]?.configuration?.title = scale == nil ? "Not Set" : (scale == 1000 ? "Meters" : (scale == 1 ? "Millimeters" : String(format: "%g mm/unit", scale!)))
-        if control {
-            viewportModeLabel.show(mirroring ? "Mirroring the real robot's pose — preview only" : "Preview only — turn on Mirror Robot to show the real robot's pose",
-                                   dot: mirroring ? .systemGreen : .systemOrange)
-        } else if motors.isArmed {
+        if motors.isArmed {
             viewportModeLabel.show("Live motor control", dot: .systemRed)
+        } else if mirroring {
+            viewportModeLabel.show("Mirroring the real robot's pose — preview only", dot: .systemGreen)
         }
-        viewportModeLabel.isHidden = !motors.isArmed && !control
+        viewportModeLabel.isHidden = !motors.isArmed && !mirroring
         viewportHost.bringSubviewToFront(viewportModeLabel)
-        viewportHost.bringSubviewToFront(controlCard)
+        viewportHost.bringSubviewToFront(jointBarGlass)
         viewportHost.bringSubviewToFront(errorBanner)
         selectionLabel.text = group.map { "\(selected.count) of \($0.parts.count)" } ?? "\(selected.count)"
         let excluded = document.collisionExcludedPartIDs ?? []
@@ -1341,6 +1428,10 @@ final class RobotModelViewController: PanelViewController, UIDocumentPickerDeleg
         updateAction(#selector(editAxis), enabled: editable && group != nil && !pickingAxis)
         updateAction(#selector(toggleMoveAxis), enabled: editable && group?.axis != nil && !pickingAxis,
                  title: movingAxis ? "Done Moving Pivot" : "Move Pivot")
+        jointBarReset.isEnabled = editable && !mirroring && !pickingAxis && !pickingIK
+        jointBarMove.isEnabled = motors.isArmed ? !importing : editable && !pickingAxis
+        let moveTitle = motors.isArmed ? "Move to Target" : movingAxis ? "Done" : "Move Pivot"
+        if jointBarMove.configuration?.title != moveTitle { jointBarMove.configuration?.title = moveTitle }
         updateAction(#selector(bindMotor), enabled: editable && group != nil && !pickingAxis)
         let helper = group?.ikHelper
         let rootName = document.groups.first { $0.id == helper?.rootID }?.name ?? ""
@@ -1379,20 +1470,24 @@ final class RobotModelViewController: PanelViewController, UIDocumentPickerDeleg
         updateHeader()
         updateJointOverlay(editable: editable)
         reloadTree()
+        // These steps happen in the 3D view, so uncover it.
+        let usingViewport = pickingAxis || pickingIK || movingAxis
+        if usingViewport, !wasUsingViewport, isSheet, sheetDetent == .full { setSheetDetent(.medium) }
+        wasUsingViewport = usingViewport
+        if let sheetHeight, sheetDragStart == nil, isSheet, abs(sheetHeight.constant - self.sheetHeight(for: sheetDetent)) > 0.5 { view.setNeedsLayout() }
     }
 
     private var rotationJoints: [RobotRigGroup] { document.groups.filter { $0.axis != nil && $0.linear == nil } }
 
     private func updateJointOverlay(editable: Bool) {
-        let editor = presentationMode == .editor
-        viewport.jointPicking = editor && editable && !pickingAxis && !movingAxis && !pickingIK
+        viewport.jointPicking = editable && !pickingAxis && !movingAxis && !pickingIK
         let transforms = document.transforms(angles: angles)
         func pivot(_ group: RobotRigGroup) -> SIMD3<Float> {
             let point = (transforms[group.id] ?? matrix_identity_float4x4) * SIMD4(group.axis!.origin, 1)
             return SIMD3(point.x, point.y, point.z)
         }
         let joints = rotationJoints
-        let markers = editor ? joints.map { ($0.id, pivot($0)) } : []
+        let markers = joints.map { ($0.id, pivot($0)) }
         let huds = joints.compactMap { group -> RobotModelSceneView.JointHUD? in
             guard let binding = group.motor else { return nil }
             let detail = motors.reading(servoID: binding.servoID).map { reading in
@@ -1403,15 +1498,16 @@ final class RobotModelViewController: PanelViewController, UIDocumentPickerDeleg
                                                 detail: detail, highlighted: group.id == activeGroupID)
         }
         viewport.showJoints(markers: markers, huds: huds)
-        viewport.showAxisArrows(editor && ikTarget == nil ? document.groups.compactMap { group in
-            let pending = group.id == activeGroupID ? pendingSurface?.1.axis : nil
+        // Only the selected joint gets its direction arrow; one on every joint buries the model.
+        viewport.showAxisArrows(ikTarget == nil ? [activeGroup].compactMap { $0 }.compactMap { group in
+            let pending = pendingSurface?.1.axis
             guard let axis = pending ?? group.axis else { return nil }
             let reversed = document.motorBinding(for: group)?.reversed == true
             return RobotModelSceneView.AxisArrow(id: group.id, axis: axis,
                                                  sign: pending == nil ? document.couplingSign(for: group) * (reversed ? -1 : 1) : 1,
                                                  linear: group.linear != nil,
                                                  transform: pending == nil ? transforms[group.id] ?? matrix_identity_float4x4 : matrix_identity_float4x4,
-                                                 highlighted: group.id == activeGroupID)
+                                                 highlighted: true)
         } : [])
         updateJointCard(editable: editable)
     }
@@ -1518,7 +1614,7 @@ final class RobotModelViewController: PanelViewController, UIDocumentPickerDeleg
     }
 
     private func updateJointCard(editable: Bool) {
-        if editingJointID != nil, presentationMode != .editor || !editable || pickingAxis || movingAxis || pickingIK
+        if editingJointID != nil, !editable || pickingAxis || movingAxis || pickingIK
             || editingJointID != activeGroupID || editingJoint == nil {
             editingJointID = nil
         }
@@ -1604,7 +1700,7 @@ final class RobotModelViewController: PanelViewController, UIDocumentPickerDeleg
     }
 
     private func jointPicked(_ id: UUID) {
-        guard presentationMode == .editor, rotationJoints.contains(where: { $0.id == id }) else { return }
+        guard rotationJoints.contains(where: { $0.id == id }) else { return }
         if activeGroupID != id { selectGroup(id) }
         editingJointID = id
         refresh()
@@ -1713,14 +1809,15 @@ final class RobotModelViewController: PanelViewController, UIDocumentPickerDeleg
         motors.disarm()
         importToken = UUID()
         importing = false
-        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [UTType(filenameExtension: "glb") ?? .data, UTType(exportedAs: "me.syousif.robocar.document")], asCopy: false)
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [UTType(filenameExtension: "glb") ?? .data, UTType(exportedAs: "me.syousif.robocar.document"),
+                                                                                 UTType(filenameExtension: RobotModelArchive.fileExtension) ?? .data], asCopy: false)
         picker.delegate = self
         present(picker, animated: true)
     }
 
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
         guard let url = urls.first else { return }
-        if url.pathExtension.lowercased() == "robocar" {
+        if RobotModelArchive.isDocument(url) {
             do {
                 let selected = try RobotModelArchive.importFile(url, library: RobotModelStorage.library)
                 load(url: try RobotModelStorage.library.assetURL(selected.document.assetHash), selectedRevision: selected)
@@ -1762,6 +1859,7 @@ final class RobotModelViewController: PanelViewController, UIDocumentPickerDeleg
                         let source = GLTFSCNSceneSource(asset: asset)
                         guard let scene = source.defaultScene else { throw RobotRigError.invalid("GLB has no default scene") }
                         let next = RobotModelSceneView()
+                        next.framingInsets = self.viewport.framingInsets
                         try next.install(scene)
                         try RobotModelStorage.library.migrate()
                         let versions = RobotModelRevision.heads(try RobotModelStorage.library.revisions()).filter { $0.document.assetHash == hash }
@@ -1800,7 +1898,12 @@ final class RobotModelViewController: PanelViewController, UIDocumentPickerDeleg
     }
 
     private func picked(part: String, triangle: Int) {
-        guard !motors.isArmed, !importing, !movingAxis, !pickingIK, ikTarget == nil else { return }
+        guard !motors.isArmed, !importing, !movingAxis, !pickingIK else { return }
+        if ikTarget != nil {
+            // While dragging a target, a tap can only switch to another group.
+            if let group = document.groups.first(where: { $0.parts.contains(part) }), group.id != activeGroupID { selectGroup(group.id) }
+            return
+        }
         if pickingAxis, let jaws = pendingJaws {
             guard let mesh = viewport.parts.first(where: { $0.id == part })?.mesh else { return }
             do { createJaws(jaws, axis: try mesh.surface(at: triangle).axis) }
@@ -2239,7 +2342,7 @@ final class RobotModelViewController: PanelViewController, UIDocumentPickerDeleg
         pendingSurface = nil
         pickingIK = !wasPicking
         refresh()
-        if presentationMode == .editor { revealIKControls() }
+        revealIKControls()
     }
 
     private func pickedIKHelper(part: String, point: SIMD3<Float>) {
@@ -2563,7 +2666,8 @@ final class RobotModelViewController: PanelViewController, UIDocumentPickerDeleg
             }
         }
         if !importing, importError == nil, let message = motors.status { status.text = message == "Preview" ? nil : message }
-        refresh()
+        // A full refresh several times a second would stutter the sheet under the finger.
+        if sheetDragStart != nil { refreshAfterSheetDrag = true } else { refresh() }
     }
 
     @objc private func frameTapped() { viewport.cancelAxisDrag(); viewport.frameAll() }
@@ -2605,13 +2709,25 @@ final class RobotModelViewController: PanelViewController, UIDocumentPickerDeleg
         }
     }
 
+    #if targetEnvironment(macCatalyst)
+    private func saveModelFile() {
+        guard let revision, !importing else { return }
+        do {
+            let url = try RobotModelArchive.export(revision, library: RobotModelStorage.library)
+            present(UIDocumentPickerViewController(forExporting: [url], asCopy: true), animated: true)
+        } catch { showError(error.localizedDescription) }
+    }
+    #endif
+
     @objc private func shareModel() {
         guard let revision, !importing else { return }
         do {
             let url = try RobotModelArchive.export(revision, library: RobotModelStorage.library)
             let share = UIActivityViewController(activityItems: [url], applicationActivities: nil)
             share.popoverPresentationController?.sourceView = actionButtons[#selector(shareModel)] ?? view
+            #if !targetEnvironment(macCatalyst)
             share.completionWithItemsHandler = { _, _, _, _ in try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+            #endif // Mac services read the file after the menu closes; the temporary folder is cleaned up by the system.
             present(share, animated: true)
         } catch { showError(error.localizedDescription) }
     }
@@ -3435,42 +3551,42 @@ final class RobotModelViewController: PanelViewController, UIDocumentPickerDeleg
                 precondition(editor.ikTarget == nil && editor.angles[editor.activeMotionSource!.id] == editor.angle.value)
                 editor.resetPreview()
                 print("PASS: automatic IK selection, tree selection, empty-space orbit, hover and persistent active arrow feedback")
-                editor.setPresentationMode(.control)
-                editor.view.layoutIfNeeded()
-                precondition(editor.sidebarGlass.isHidden && editor.breadcrumbBar.isHidden && !editor.controlCard.isHidden)
-                precondition(editor.viewportHost.convert(editor.viewportHost.bounds, to: editor.view).maxY >= editor.view.bounds.maxY - 1, "Control viewport must fill to the bottom")
-                precondition(!editor.motors.isArmed && editor.ikTarget == nil)
                 editor.selectGroup(savedGroupID)
                 editor.view.layoutIfNeeded()
-                SCNTransaction.flush()
-                _ = editor.viewport.snapshot()
-                precondition(!editor.viewport.beginAxisDrag(at: CGPoint(x: 8, y: 8)), "Control background must remain available to the camera")
-                let controlPoint = editor.viewport.projectPoint(SCNVector3(editor.ikTarget!))
-                let controlStart = CGPoint(x: CGFloat(controlPoint.x), y: CGFloat(controlPoint.y))
-                precondition(editor.viewport.beginAxisDrag(at: controlStart), "Control target must be draggable")
-                editor.viewport.moveAxisDrag(to: CGPoint(x: controlStart.x + 10, y: controlStart.y), state: .changed)
-                await awaitCollision()
-                editor.viewport.cancelAxisDrag()
-                precondition(editor.document == ikDocument && commander.motion.isEmpty)
-                let controlImage = editor.viewport.snapshot()
+                precondition(!editor.jointBar.isHidden && editor.jointBar.superview === editor.sidebar && editor.jointBarReset.isEnabled && editor.jointBarMove.isEnabled,
+                             "A selected joint must offer Reset and Move")
+                editor.angles[savedGroupID!] = 20
+                editor.resetJoint()
+                precondition(editor.angles[savedGroupID!] == nil && editor.ikTarget != nil, "Reset returns the chain to rest and keeps its target active")
+                editor.rigInspectorToggled()
                 editor.view.layoutIfNeeded()
-                let controlScreen = UIGraphicsImageRenderer(bounds: editor.view.bounds).image { context in
-                    editor.view.layer.render(in: context.cgContext)
-                    controlImage.draw(in: editor.viewport.convert(editor.viewport.bounds, to: editor.view))
-                    for overlay in [editor.viewportModeLabel, editor.controlCard] as [UIView] {
-                        let frame = overlay.convert(overlay.bounds, to: editor.view)
-                        context.cgContext.saveGState()
-                        context.cgContext.translateBy(x: frame.minX, y: frame.minY)
-                        overlay.layer.render(in: context.cgContext)
-                        context.cgContext.restoreGState()
-                    }
+                precondition(editor.sidebarGlass.isHidden && !editor.jointBarGlass.isHidden && editor.jointBar.superview === editor.jointBarGlass.contentView,
+                             "Joint controls must stay visible with the inspector hidden")
+                editor.rigInspectorToggled()
+                editor.view.layoutIfNeeded()
+                precondition(editor.actionButtons[#selector(rigInspectorToggled)]?.isDescendant(of: editor.toolsStack) == false, "Inspector toggle must not scroll away")
+                if editor.isSheet {
+                    editor.setSheetDetent(.full)
+                    editor.view.layoutIfNeeded()
+                    precondition(abs(editor.sidebarGlass.frame.minY - editor.headerBar.frame.maxY - 4) < 1, "Inspector must expand to full height")
+                    editor.setSheetDetent(.collapsed)
+                    editor.view.layoutIfNeeded()
+                    precondition(editor.inspectorScroll.bounds.height < 40 && editor.sidebarGlass.frame.height < 220)
+                    editor.setSheetDetent(.full)
+                    editor.setAxis()
+                    precondition(editor.sheetDetent == .medium, "Picking in the 3D view must uncover it")
+                    editor.setAxis()
+                    editor.view.layoutIfNeeded()
                 }
-                try controlScreen.pngData()?.write(to: folder.appendingPathComponent("control-mode.png"))
-                editor.setPresentationMode(.editor)
-                editor.view.layoutIfNeeded()
-                precondition(!editor.inspectorScroll.isHidden && editor.ikTarget == nil && editor.pendingIKMove == nil)
+                editor.document.groups[0].ikHelper = nil
                 editor.selectGroup(savedGroupID)
-                print("PASS: Control/Editor modes, target dragging, camera gesture isolation and zero Control motor commands")
+                precondition(editor.viewport.shownArrowIDs == [savedGroupID!], "Only the selected joint shows an arrow")
+                editor.selectGroup(nil)
+                precondition(editor.viewport.shownArrowIDs.isEmpty && editor.jointBar.isHidden)
+                editor.document = ikDocument
+                editor.selectGroup(savedGroupID)
+                precondition(editor.ikTarget != nil && commander.motion.isEmpty)
+                print("PASS: joint bar placement and reset, inspector sheet heights, pinned toggle and selected-only arrows")
                 editor.moveIK(SIMD3(10, 10, 10), state: .ended)
                 await awaitCollision()
                 precondition(editor.ikMessage!.contains("not reached") && commander.motion.isEmpty)
@@ -3568,7 +3684,8 @@ final class RobotModelViewController: PanelViewController, UIDocumentPickerDeleg
                 precondition(editor.errorBanner.backgroundColor == UIColor.clear && editor.errorLabel.textColor == UIColor.systemRed)
                 precondition(editor.errorBanner.arrangedSubviews.count == 1 && editor.errorBanner.arrangedSubviews[0] === editor.errorLabel)
                 precondition(editor.errorBanner.gestureRecognizers?.contains(where: { $0 is UITapGestureRecognizer }) == true)
-                precondition(abs(editor.errorBanner.frame.maxY - (editor.viewportHost.safeAreaLayoutGuide.layoutFrame.maxY - 8)) < 1)
+                precondition(abs(editor.errorBanner.frame.maxY - (editor.viewportHost.bounds.maxY + editor.errorBottom!.constant)) < 1)
+                precondition(!editor.isSheet || editor.viewportHost.convert(editor.errorBanner.frame, to: editor.view).maxY <= editor.sidebarGlass.frame.minY, "Errors must clear the sheet")
                 precondition(editor.dismissAccessibleError())
                 precondition(editor.errorBanner.isHidden && editor.errorDeadline == nil)
                 let coverage = await Task.detached {
@@ -3872,14 +3989,23 @@ final class RobotModelViewController: PanelViewController, UIDocumentPickerDeleg
                     }
                 }
                 let image = editor.viewport.snapshot()
-                if let data = image.cgImage?.dataProvider?.data {
+                try image.pngData()?.write(to: folder.appendingPathComponent("viewport.png"))
+                if let cgImage = image.cgImage, let data = cgImage.dataProvider?.data {
+                    // The model must cover a visible share of the view; the corner pixel is background.
                     let bytes = CFDataGetBytePtr(data)!
-                    let count = CFDataGetLength(data)
-                    let unique = Set(stride(from: 0, to: count, by: 97).map { bytes[$0] })
-                    precondition(unique.count > 12, "Viewport rendered blank")
+                    let size = cgImage.bitsPerPixel / 8
+                    var sampled = 0, drawn = 0
+                    for y in stride(from: 0, to: cgImage.height, by: 7) {
+                        for x in stride(from: 0, to: cgImage.width, by: 7) {
+                            sampled += 1
+                            if memcmp(bytes, bytes + y * cgImage.bytesPerRow + x * size, size) != 0 { drawn += 1 }
+                        }
+                    }
+                    precondition(drawn * 50 > sampled, "Viewport rendered blank: \(drawn) of \(sampled) pixels drawn")
+                    precondition(drawn < sampled, "Viewport rendered one solid color")
+                    print("PASS: viewport pixels drawn \(drawn) of \(sampled)")
                     report += "PASS: nonblank viewport pixel check\n"
                 }
-                try image.pngData()?.write(to: folder.appendingPathComponent("viewport.png"))
                 let editorImage = UIGraphicsImageRenderer(bounds: editor.view.bounds).image { context in
                     editor.view.layer.render(in: context.cgContext)
                     image.draw(in: editor.viewport.convert(editor.viewport.bounds, to: editor.view))
@@ -3908,6 +4034,61 @@ final class RobotModelViewController: PanelViewController, UIDocumentPickerDeleg
     }
     #endif
 }
+
+#if DEBUG && targetEnvironment(macCatalyst)
+extension RobotModelViewController {
+    /// Opens the library window and closes it with its button, then runs Save As for the given model document.
+    static func runMacPanelChecks(document: URL, from scene: UIWindowScene) async throws {
+        func wait(_ what: String, seconds: Double = 60, until done: () -> Bool) async {
+            let end = Date().addingTimeInterval(seconds)
+            while !done() {
+                precondition(Date() < end, "Timed out: \(what)")
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+        }
+        func panelWindow() -> UIWindow? {
+            UIApplication.shared.connectedScenes.lazy.compactMap { ($0.delegate as? PanelSceneDelegate)?.window }.first
+        }
+        let revision = try RobotModelArchive.importFile(document, library: RobotModelStorage.library)
+        let editor = RobotModelViewController(motors: RobotRigMotorController(commander: RobotRigCheckCommander(), connectionAvailable: { false }))
+        scene.windows.first?.rootViewController = editor
+        await wait("editor window") { editor.view.window != nil }
+        editor.load(url: try RobotModelStorage.library.assetURL(revision.document.assetHash), selectedRevision: revision)
+        await wait("model load", seconds: 180) { !editor.importing }
+        precondition(editor.importError == nil && editor.revision?.id == revision.id)
+
+        editor.libraryTapped()
+        await wait("library window") { panelWindow()?.rootViewController?.view.window != nil }
+        let navigation = panelWindow()!.rootViewController!.children.first as! UINavigationController
+        let close = navigation.topViewController!.navigationItem.rightBarButtonItem!
+        precondition(close.isEnabled && !close.isHidden && !navigation.isNavigationBarHidden, "Library needs a close button")
+        try? await Task.sleep(for: .seconds(1))
+        close.primaryAction!.performWithSender(close, target: nil)
+        await wait("library close") { panelWindow() == nil }
+        editor.libraryTapped()
+        await wait("library reopen") { panelWindow() != nil }
+        (panelWindow()?.windowScene).map { PanelWindows.shared.close($0) }
+        await wait("library second close") { panelWindow() == nil }
+        print("PASS: library window closes with its button and reopens")
+
+        let titles = editor.actionButtons[#selector(shareModel)]?.menu?.children.map { $0.title }
+        precondition(titles == ["Save As…", "Share…"] && editor.actionButtons[#selector(shareModel)]!.isEnabled)
+        let exported = try RobotModelArchive.export(revision, library: RobotModelStorage.library)
+        precondition(exported.pathExtension == "tb")
+        let reimported = try RobotModelArchive.importFile(exported, library: RobotModelStorage.library)
+        precondition(reimported.id == revision.id)
+        editor.saveModelFile()
+        await wait("save dialog") { editor.presentedViewController is UIDocumentPickerViewController }
+        editor.dismiss(animated: false)
+        await wait("save dialog close") { editor.presentedViewController == nil }
+        editor.shareModel()
+        await wait("share menu") { editor.presentedViewController is UIActivityViewController }
+        editor.dismiss(animated: false)
+        print("PASS: Save As and Share present for an exported .tb that imports again")
+        print("MAC_PANEL_CHECKS_COMPLETE")
+    }
+}
+#endif
 
 #if DEBUG
 private final class RobotRigCheckCommander: ServoCommanding {

@@ -24,6 +24,8 @@ final class RemoteControlViewController: PanelViewController {
     private let mapToggleButton = UIButton(type: .system)
     private let joystickView = JoystickView()
     private static let joystickSize: CGFloat = 132
+    private var joystickVector: (x: Float, y: Float)?
+    private var joystickTimer: Timer?
     private var showingMesh = false
     private var navigationState = "idle"
     private let runButton = UIButton(type: .system)
@@ -262,10 +264,11 @@ final class RemoteControlViewController: PanelViewController {
         joystickView.translatesAutoresizingMaskIntoConstraints = false
         joystickView.backgroundColor = UIColor.black.withAlphaComponent(0.35)
         joystickView.layer.cornerRadius = Self.joystickSize / 2
+        joystickView.clipsToBounds = true
         joystickView.isAccessibilityElement = true
         joystickView.accessibilityLabel = "Drive Joystick"
-        joystickView.onMove = { [weak self] x, y in self?.client.sendDrive(x: x, y: y) }
-        joystickView.onRelease = { [weak self] in self?.client.sendStopDrive() }
+        joystickView.onMove = { [weak self] x, y in self?.joystickMoved(x: x, y: y) }
+        joystickView.onRelease = { [weak self] in self?.stopJoystickDrive() }
         view.addSubview(joystickView)
 
         configureIconGlassButton(runButton, systemImageName: "play.fill")
@@ -444,6 +447,7 @@ final class RemoteControlViewController: PanelViewController {
             self?.modelPanel?.motors.connectionChanged()
             self?.stopSpeechRecognition()
             self?.interruptChat()
+            self?.stopJoystickDrive()
             self?.updateConnectionUI()
         }
     }
@@ -846,6 +850,29 @@ final class RemoteControlViewController: PanelViewController {
 
     private func stopKeyboardDriveIfNeeded() {
         _ = handleKeyboardDrive(keyboardDriveState.reset())
+        if joystickVector != nil { stopJoystickDrive() }
+    }
+
+    /// The host stops the motors 0.75 s after the last drive command, so a held joystick keeps repeating its position.
+    private func joystickMoved(x: Float, y: Float) {
+        joystickVector = (x, y)
+        client.sendDrive(x: x, y: y)
+        guard joystickTimer == nil else { return }
+        let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, let vector = self.joystickVector else { return }
+                self.client.sendDrive(x: vector.x, y: vector.y)
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        joystickTimer = timer
+    }
+
+    private func stopJoystickDrive() {
+        joystickTimer?.invalidate()
+        joystickTimer = nil
+        joystickVector = nil
+        client.sendStopDrive()
     }
 
     // MARK: - NL Command Bar

@@ -65,6 +65,17 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             window?.rootViewController = RemoteControlViewController()
             return
         }
+        #if targetEnvironment(macCatalyst)
+        let arguments = ProcessInfo.processInfo.arguments
+        if let index = arguments.firstIndex(of: "--mac-panel-checks"), arguments.indices.contains(index + 1), let scene = window?.windowScene {
+            window?.rootViewController = UIViewController()
+            Task {
+                do { try await RobotModelViewController.runMacPanelChecks(document: URL(fileURLWithPath: arguments[index + 1]), from: scene); exit(0) }
+                catch { print("FAIL: Mac panel checks: \(error)"); exit(1) }
+            }
+            return
+        }
+        #endif
         if ProcessInfo.processInfo.arguments.contains("--robot-rig-checks") {
             window?.rootViewController = RobotModelViewController.makeRuntimeChecks()
             return

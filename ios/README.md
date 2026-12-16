@@ -27,19 +27,23 @@ Device labels use `UIDevice.current.name` and refresh on authenticated reconnect
 
 ## Controller Panels
 
-The controller header reflects the connection state independently of navigation telemetry. The map layer switch sits beneath the compass. The bottom glass toolbar opens Chat, 3D Model, and Settings; Run/Pause and Clear appear only when the connected host has route waypoints. Run and Pause swap based on host navigation state. Route controls disappear on disconnect until the host supplies a fresh route.
+The controller header reflects the connection state independently of navigation telemetry. The 3D/2D map switch sits beside the compass in the map's top row. The drive joystick sits at the bottom right of the map; it is dimmed and inert while disconnected, and repeats its command while held because the host stops the motors after 0.75 seconds without one. The bottom glass toolbar opens Chat, 3D Model, and Settings; Run/Pause and Clear appear only when the connected host has route waypoints. Run and Pause swap based on host navigation state. Route controls disappear on disconnect until the host supplies a fresh route.
 
 Chat sends navigation goals and displays host acceptance, current progress, arrival reports, stopped commands, and errors. Each command and Stop request carries a command ID; update the host and controller together. Progress updates replace the current response for that command. Closing Chat stops dictation but does not cancel navigation; use Stop to cancel it. A disconnect marks pending outcomes unknown, and commands are never resent automatically. Bounded conversation history is kept per robot in memory for the controller's lifetime, including while the panel is closed.
 
 Chat, Model, and Settings use sheets on iPhone, inset panels on iPad, and separate owner-scoped windows on Mac Catalyst. Reopening an existing Catalyst panel focuses its window.
 
-The 3D toolbar shortcut opens **Control** mode. The top-left **Control / Editor** switch selects the presentation. Control exposes saved IK targets through cyan markers and a target menu; tap a target or its group, then drag the selected group/target or its XYZ handles. Empty-space gestures control the camera. Reset returns the preview to rest. Editor retains the rig-editing tools, including Import when no model is loaded. Switching modes cancels pending IK work and disarms Live control.
+The 3D Model shortcut opens the full editor; there is no separate Control mode. Selecting a group with a saved IK target, in the viewport or hierarchy, shows its target and XYZ handles to drag.
 
-**Control mode is preview-only and never commands physical motors.** Physical IK is deferred until coordinated multi-axis firmware commands, explicit servo stopping, watchdogs, and hardware validation are available. The existing separately armed single-joint Live controls remain in Editor mode.
+**Dragging IK targets is preview-only and never commands physical motors.** Physical IK is deferred until coordinated multi-axis firmware commands, explicit servo stopping, watchdogs, and hardware validation are available. Separately armed single-joint Live controls are in the editor.
 
-Debug builds accept `--controller-checks` to run isolated route/transcript/navigation-lifecycle checks and write screenshots plus results under the app's temporary `ControllerChecks` directory, then exit. The fixture does not start the remote transport. The existing `--robot-rig-checks --rig-exit` harness also checks Control/Editor switching, target dragging, background gesture isolation, and zero Control-mode motor commands.
+Debug builds accept `--controller-checks` to run isolated route/transcript/navigation-lifecycle checks and write screenshots plus results under the app's temporary `ControllerChecks` directory, then exit. The fixture does not start the remote transport. The existing `--robot-rig-checks --rig-exit` harness also checks target dragging, the joint bar, inspector sheet heights, and zero motor commands from IK. On Mac Catalyst, `--mac-panel-checks /absolute/path/to/model.tb` checks closing the library window and presenting Save As and Share; it imports that file into the app's library.
 
 ## Robot Model Editor
+
+On iPhone the inspector is a bottom sheet: drag it between collapsed, half and full height. The button beside Close always shows or hides it, and the model is framed in the space that stays visible. Selecting a joint shows a bar with its position, **Reset** and **Move Pivot** (**Move to Target** in Live control), in the inspector or floating while the inspector is hidden. Only the selected joint shows its direction arrow.
+
+Models are shared as `.tb` files, which contain the GLB and the rig's history; older `.robocar` files still open. On Mac, the Share button offers **Save As…** and **Share…**.
 
 Open **Settings > Model Editor** on the robot host or remote controller. The editor is available even when Bluetooth or the remote robot is disconnected. Use Import to choose a GLB from Files. Orbit, pan and pinch in the viewport; tap parts or rows to toggle selection. The eye button isolates the selection. Disconnected mesh components become individually selectable parts, with original materials retained.
 

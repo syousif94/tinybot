@@ -30,7 +30,6 @@ final class RobotModelSceneView: SCNView, UIGestureRecognizerDelegate {
     private let overlayRoot = SCNNode()
     private let gizmoRoot = SCNNode()
     private let ikRoot = SCNNode()
-    private let controlTargetsRoot = SCNNode()
     private let arrowsRoot = SCNNode()
     private struct ArrowKey: Equatable {
         let origin: SIMD3<Float>
@@ -127,9 +126,8 @@ final class RobotModelSceneView: SCNView, UIGestureRecognizerDelegate {
     var onHelperPick: ((String, SIMD3<Float>) -> Void)?
     var onIKDragBegan: (() -> Void)?
     var onIKMove: ((SIMD3<Float>, UIGestureRecognizer.State) -> Void)?
-    var controlPicking = false
-    var controlDragParts = Set<String>()
-    var onControlTargetPick: ((UUID) -> Void)?
+    /// Parts of the selected group, which drag the IK target along with them.
+    var ikDragParts = Set<String>()
 
     struct JointHUD: Equatable {
         let id: UUID
@@ -171,7 +169,6 @@ final class RobotModelSceneView: SCNView, UIGestureRecognizerDelegate {
         scene?.rootNode.addChildNode(overlayRoot)
         scene?.rootNode.addChildNode(gizmoRoot)
         scene?.rootNode.addChildNode(ikRoot)
-        scene?.rootNode.addChildNode(controlTargetsRoot)
         scene?.rootNode.addChildNode(arrowsRoot)
         scene?.rootNode.addChildNode(hoverRoot)
         scene?.rootNode.addChildNode(jointsRoot)
@@ -318,8 +315,11 @@ final class RobotModelSceneView: SCNView, UIGestureRecognizerDelegate {
         let direction = simd_normalize(SIMD3<Float>(0.5, 0.3, 1))
         let right = simd_normalize(simd_cross(SIMD3<Float>(0, 1, 0), direction))
         let up = simd_cross(direction, right)
-        let tanV = tan(Float(cameraNode.camera?.fieldOfView ?? 60) * .pi / 360)
-        let tanH = tanV * (bounds.height > 0 ? Float(bounds.width / bounds.height) : 1)
+        var visible = bounds.inset(by: framingInsets)
+        if visible.width < 80 || visible.height < 80 { visible = bounds }
+        let fullTan = tan(Float(cameraNode.camera?.fieldOfView ?? 60) * .pi / 360)
+        let tanV = fullTan * (bounds.height > 0 ? Float(visible.height / bounds.height) : 1)
+        let tanH = fullTan * (bounds.height > 0 ? Float(visible.width / bounds.height) : 1)
         var distance = radius * 1.1
         for index in 0..<8 {
             let corner = SIMD3(index & 1 == 0 ? lower.x : upper.x, index & 2 == 0 ? lower.y : upper.y, index & 4 == 0 ? lower.z : upper.z)
@@ -329,8 +329,11 @@ final class RobotModelSceneView: SCNView, UIGestureRecognizerDelegate {
         }
         cameraNode.camera?.zNear = Double(radius / 1000)
         cameraNode.camera?.zFar = Double(max(radius * 100, distance * 4))
-        cameraNode.simdPosition = modelCenter + direction * distance
-        cameraNode.look(at: SCNVector3(modelCenter))
+        // Slide the camera sideways so the model lands in the middle of the uncovered area.
+        let half = max(bounds.height / 2, 1)
+        let shift = (right * Float((visible.midX - bounds.midX) / half) + up * Float((bounds.midY - visible.midY) / half)) * fullTan * distance
+        cameraNode.simdPosition = modelCenter + direction * distance - shift
+        cameraNode.look(at: SCNVector3(modelCenter - shift))
         // User camera control orbits a free-camera copy; switch back so the controller and view agree.
         pointOfView = cameraNode
         defaultCameraController.target = SCNVector3(modelCenter)
@@ -339,10 +342,19 @@ final class RobotModelSceneView: SCNView, UIGestureRecognizerDelegate {
         framedTransform = cameraNode.simdTransform
     }
 
+    /// Edges covered by floating controls; the model is framed in what remains.
+    var framingInsets: UIEdgeInsets = .zero {
+        didSet { if framingInsets != oldValue { refitIfUntouched() } }
+    }
+
+    /// Refits unless the user has since moved the camera.
+    private func refitIfUntouched() {
+        if !parts.isEmpty, pointOfView === cameraNode, cameraNode.simdTransform == framedTransform { frameAll() }
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
-        // Refit after viewport resizes unless the user has since moved the camera.
-        if bounds.size != framedSize, !parts.isEmpty, pointOfView === cameraNode, cameraNode.simdTransform == framedTransform { frameAll() }
+        if bounds.size != framedSize { refitIfUntouched() }
     }
 
     /// Shows tappable red pivot dots and floating 2D labels that stay clear of the model's screen bounds.
@@ -447,7 +459,10 @@ final class RobotModelSceneView: SCNView, UIGestureRecognizerDelegate {
                 modelRect = modelRect.union(CGRect(x: CGFloat(projected.x), y: CGFloat(projected.y), width: 0, height: 0))
             }
         }
-        let area = bounds.inset(by: safeAreaInsets).insetBy(dx: 6, dy: 6)
+        let safe = safeAreaInsets, covered = framingInsets
+        var area = bounds.inset(by: UIEdgeInsets(top: max(safe.top, covered.top), left: max(safe.left, covered.left),
+                                                 bottom: max(safe.bottom, covered.bottom), right: max(safe.right, covered.right))).insetBy(dx: 6, dy: 6)
+        if area.isNull || area.height < 80 { area = bounds.inset(by: safe).insetBy(dx: 6, dy: 6) }
         if modelRect.isNull { modelRect = CGRect(x: area.midX, y: area.midY, width: 0, height: 0) }
         let center = CGPoint(x: modelRect.midX, y: modelRect.midY)
         var placed: [(view: UIView, anchor: CGPoint, frame: CGRect)] = []
@@ -749,9 +764,9 @@ final class RobotModelSceneView: SCNView, UIGestureRecognizerDelegate {
             if arrow == nil, joint == nil, !target,
                let hit = hitTest(point, options: [.rootNode: modelRoot, .searchMode: SCNHitTestSearchMode.closest.rawValue]).first,
                let part = parts.first(where: { $0.node === hit.node }) {
-                hovered = ikTarget == nil ? hoverParts?(part.id) ?? [] : controlDragParts.contains(part.id) ? controlDragParts : []
+                hovered = ikTarget == nil ? hoverParts?(part.id) ?? [] : ikDragParts.contains(part.id) ? ikDragParts : []
             }
-            if target { hovered = controlDragParts }
+            if target { hovered = ikDragParts }
         }
         if arrow != hoveredArrow {
             let previous = hoveredArrow
@@ -957,20 +972,6 @@ final class RobotModelSceneView: SCNView, UIGestureRecognizerDelegate {
         ikRoot.addChildNode(node)
     }
 
-    func showControlTargets(_ targets: [(UUID, SIMD3<Float>)]) {
-        controlTargetsRoot.childNodes.forEach { $0.removeFromParentNode() }
-        for (id, point) in targets {
-            let marker = SCNNode(geometry: SCNSphere(radius: CGFloat(radius * 0.035)))
-            marker.name = id.uuidString
-            marker.simdPosition = point
-            marker.geometry?.firstMaterial?.lightingModel = .constant
-            marker.geometry?.firstMaterial?.diffuse.contents = UIColor.systemCyan
-            marker.geometry?.firstMaterial?.readsFromDepthBuffer = false
-            marker.renderingOrder = 102
-            controlTargetsRoot.addChildNode(marker)
-        }
-    }
-
     func beginAxisDrag(at point: CGPoint) -> Bool {
         guard let axis = movableAxis, axisDrag == nil, ikPlaneDrag == nil else { return false }
         guard let name = handleName(at: point) else {
@@ -979,7 +980,7 @@ final class RobotModelSceneView: SCNView, UIGestureRecognizerDelegate {
             let hits = hitTest(point, options: [.searchMode: SCNHitTestSearchMode.all.rawValue])
             let targetHit = hits.contains { $0.node.parent === ikRoot }
             let partHit = hits.first(where: { hit in parts.contains { $0.node === hit.node } })
-            let selectedHit = partHit.map { hit in parts.contains { $0.node === hit.node && controlDragParts.contains($0.id) } } ?? false
+            let selectedHit = partHit.map { hit in parts.contains { $0.node === hit.node && ikDragParts.contains($0.id) } } ?? false
             guard targetHit || selectedHit else { return false }
             ikPlaneDrag = (target, point, projectPoint(SCNVector3(target)).z)
             updateHandleHover(at: nil)
@@ -1098,13 +1099,7 @@ final class RobotModelSceneView: SCNView, UIGestureRecognizerDelegate {
             onEmptyPick?()
             return
         }
-        guard movableAxis == nil || controlPicking else { return }
-        if controlPicking,
-           let hit = hitTest(point, options: [.rootNode: controlTargetsRoot]).first,
-           let name = hit.node.name, let id = UUID(uuidString: name) {
-            onControlTargetPick?(id)
-            return
-        }
+        guard movableAxis == nil || ikTarget != nil else { return }
         guard let hit = hitTest(point, options: [.rootNode: modelRoot, .searchMode: SCNHitTestSearchMode.closest.rawValue]).first,
               let part = parts.first(where: { $0.node === hit.node }),
               let triangle = part.mesh.triangles.firstIndex(where: { $0.element == hit.geometryIndex && $0.face == hit.faceIndex }) else { return }
@@ -1118,6 +1113,8 @@ final class RobotModelSceneView: SCNView, UIGestureRecognizerDelegate {
     }
 
     #if DEBUG
+    var shownArrowIDs: Set<UUID> { Set(arrows.keys) }
+
     var renderedMeshNodeCount: Int {
         batchRoot.childNodes.reduce(0) { $0 + $1.childNodes.count } + parts.filter { $0.node.categoryBitMask != Self.partCategory && !$0.node.isHidden }.count
     }
