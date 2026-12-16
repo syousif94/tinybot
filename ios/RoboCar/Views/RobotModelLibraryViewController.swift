@@ -36,16 +36,14 @@ final class RobotModelLibraryViewController: UITableViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        #if targetEnvironment(macCatalyst)
-        navigationItem.rightBarButtonItem = editItem
-        #else
-        title = "Model Library"
+        #if !targetEnvironment(macCatalyst)
+        title = "Model Library" // The Mac window already shows it.
+        #endif
         navigationItem.leftBarButtonItem = editItem
         navigationItem.rightBarButtonItem = UIBarButtonItem(systemItem: .close, primaryAction: UIAction { [weak self] _ in
             guard let self else { return }
             PanelPresentation.close(self.navigationController?.parent ?? self)
         })
-        #endif
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: "model")
         NotificationCenter.default.addObserver(self, selector: #selector(reload), name: .robotModelLibraryChanged, object: nil)
         reload()
@@ -87,7 +85,7 @@ final class RobotModelLibraryViewController: UITableViewController {
         guard versions.isEmpty else { tableView.backgroundView = nil; return }
         var content = UIListContentConfiguration.cell()
         content.text = "No models"
-        content.secondaryText = "Import a GLB or .robocar file to add one."
+        content.secondaryText = "Import a GLB or .tb file to add one."
         content.textProperties.alignment = .center
         content.secondaryTextProperties.alignment = .center
         content.textProperties.color = .secondaryLabel

@@ -22,6 +22,8 @@ final class RemoteControlViewController: PanelViewController {
     private let meshVoxelView = MeshVoxelView()
     private let mapCompassView = MapCompassView()
     private let mapToggleButton = UIButton(type: .system)
+    private let joystickView = JoystickView()
+    private static let joystickSize: CGFloat = 132
     private var showingMesh = false
     private var navigationState = "idle"
     private let runButton = UIButton(type: .system)
@@ -257,6 +259,15 @@ final class RemoteControlViewController: PanelViewController {
         mapToggleButton.addTarget(self, action: #selector(mapViewToggleTapped), for: .touchUpInside)
         view.addSubview(mapToggleButton)
 
+        joystickView.translatesAutoresizingMaskIntoConstraints = false
+        joystickView.backgroundColor = UIColor.black.withAlphaComponent(0.35)
+        joystickView.layer.cornerRadius = Self.joystickSize / 2
+        joystickView.isAccessibilityElement = true
+        joystickView.accessibilityLabel = "Drive Joystick"
+        joystickView.onMove = { [weak self] x, y in self?.client.sendDrive(x: x, y: y) }
+        joystickView.onRelease = { [weak self] in self?.client.sendStopDrive() }
+        view.addSubview(joystickView)
+
         configureIconGlassButton(runButton, systemImageName: "play.fill")
         configureIconGlassButton(pauseButton, systemImageName: "pause.fill")
         configureIconGlassButton(clearButton, systemImageName: "trash")
@@ -343,10 +354,15 @@ final class RemoteControlViewController: PanelViewController {
             mapCompassView.trailingAnchor.constraint(equalTo: mapView.trailingAnchor),
             mapCompassView.widthAnchor.constraint(equalToConstant: MapCompassView.compassInset * 2),
             mapCompassView.heightAnchor.constraint(equalToConstant: MapCompassView.compassInset * 2),
-            mapToggleButton.topAnchor.constraint(equalTo: mapCompassView.bottomAnchor),
-            mapToggleButton.centerXAnchor.constraint(equalTo: mapCompassView.centerXAnchor),
+            mapToggleButton.centerYAnchor.constraint(equalTo: mapCompassView.centerYAnchor),
+            mapToggleButton.trailingAnchor.constraint(equalTo: mapCompassView.leadingAnchor),
             mapToggleButton.widthAnchor.constraint(equalToConstant: 44),
             mapToggleButton.heightAnchor.constraint(equalToConstant: 44),
+
+            joystickView.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -16),
+            joystickView.bottomAnchor.constraint(equalTo: bottomControls.topAnchor, constant: -12),
+            joystickView.widthAnchor.constraint(equalToConstant: Self.joystickSize),
+            joystickView.heightAnchor.constraint(equalToConstant: Self.joystickSize),
         ])
         setupVideoEmptyState()
         updateContentLayoutIfNeeded(force: true)
@@ -443,6 +459,8 @@ final class RemoteControlViewController: PanelViewController {
         videoEmptyState.isHidden = isConnected
         cameraVideoView.isHidden = !isConnected
         personBoxOverlay.isHidden = !isConnected
+        joystickView.isUserInteractionEnabled = isConnected
+        joystickView.alpha = isConnected ? 1 : 0.4
         if !isConnected {
             videoFallbackImageView.image = nil
             videoFallbackImageView.isHidden = true
@@ -664,7 +682,7 @@ final class RemoteControlViewController: PanelViewController {
             let settings = RemoteControlSettingsViewController(client: client, discoveredHosts: discoveredHosts, mode: .settings)
             configurePairingHandoff(settings)
             settings.onOpenServos = { [weak self] in self?.openServoWindow() }
-            settings.onOpenModel = { [weak self] in self?.openModel(mode: .editor) }
+            settings.onOpenModel = { [weak self] in self?.openModel() }
             settingsViewController = settings
             settings.seedServoData(ids: remoteServoIDs, positions: remoteServoPositions, states: remoteServoStates, axisStatuses: remoteServoAxisStatuses)
             return settings
@@ -673,7 +691,7 @@ final class RemoteControlViewController: PanelViewController {
         let settings = RemoteControlSettingsViewController(client: client, discoveredHosts: discoveredHosts)
         configurePairingHandoff(settings)
         settings.onOpenModel = { [weak self, weak settings] in
-            settings?.dismiss(animated: true) { self?.openModel(mode: .editor) }
+            settings?.dismiss(animated: true) { self?.openModel() }
         }
         settingsViewController = settings
         settings.preferredContentSize = CGSize(width: 620, height: 760)
@@ -778,28 +796,27 @@ final class RemoteControlViewController: PanelViewController {
     }
 
     @objc private func modelTapped() {
-        openModel(mode: .control)
+        openModel()
     }
 
-    private func openModel(mode: RobotModelViewController.PresentationMode) {
+    private func openModel() {
         stopKeyboardDriveIfNeeded()
         #if targetEnvironment(macCatalyst)
         guard let scene = view.window?.windowScene else { return }
-        if let modelPanel { modelPanel.setPresentationMode(mode) }
-        PanelWindows.shared.open(.model, from: scene) { makeModelPanel(mode: mode) }
+        PanelWindows.shared.open(.model, from: scene) { makeModelPanel() }
         #else
-        let panel = makeModelPanel(mode: mode)
+        let panel = makeModelPanel()
         present(panel, animated: true)
         #endif
     }
 
-    private func makeModelPanel(mode: RobotModelViewController.PresentationMode) -> RobotModelViewController {
+    private func makeModelPanel() -> RobotModelViewController {
         let motors = RobotRigMotorController(commander: RemoteServoCommander(client: client),
             connectionAvailable: { [weak client] in client?.isConnected == true },
             robotIdentity: { RemoteControlIrohSession.shared.connectedPeer.map { "iroh:\($0.id)" } },
             connectionIdentity: { RemoteControlIrohSession.shared.sessionID.uuidString })
         motors.updateIDs(remoteServoIDs)
-        let panel = RobotModelViewController(motors: motors, presentationMode: mode)
+        let panel = RobotModelViewController(motors: motors)
         modelPanel = panel
         return panel
     }
@@ -1103,8 +1120,10 @@ final class RemoteControlViewController: PanelViewController {
                 precondition(mapView.frame.intersects(bottomControls.frame))
                 precondition(meshVoxelView.frame == mapView.frame)
                 precondition(!mapView.showsCompass && !mapCompassView.isHidden)
-                precondition(abs(mapToggleButton.frame.midX - mapCompassView.frame.midX) < 1)
-                precondition(mapToggleButton.frame.minY >= mapCompassView.frame.maxY)
+                precondition(abs(mapToggleButton.frame.midY - mapCompassView.frame.midY) < 1)
+                precondition(mapToggleButton.frame.maxX <= mapCompassView.frame.minX + 1 && mapToggleButton.frame.minX >= mapView.frame.minX)
+                precondition(mapView.frame.contains(joystickView.frame) && joystickView.isUserInteractionEnabled)
+                precondition(!joystickView.frame.intersects(bottomControls.frame) && !joystickView.frame.intersects(mapToggleButton.frame))
                 precondition(abs(mapView.frame.maxX - mapCompassView.frame.midX - MapCompassView.compassInset) < 1)
                 precondition(mapToggleButton.configuration?.title == "3D")
                 mapViewToggleTapped()
@@ -1121,6 +1140,7 @@ final class RemoteControlViewController: PanelViewController {
                 updateConnectionUI(connected: false)
                 view.layoutIfNeeded()
                 precondition(!videoEmptyState.isHidden && cameraVideoView.isHidden && personBoxOverlay.isHidden)
+                precondition(!joystickView.isUserInteractionEnabled, "Joystick must be inert while disconnected")
                 precondition(videoFallbackImageView.image == nil && videoFallbackImageView.isHidden)
                 precondition(videoEmptyState.frame.minY == cameraVideoView.frame.minY)
                 precondition(videoEmptyState.frame.maxY <= cameraVideoView.frame.maxY)

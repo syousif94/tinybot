@@ -23,7 +23,7 @@ const aboutContact = (e: unknown) => e instanceof ResendError && [400, 404, 409,
 function layout(title: string, body: string, footer: string): string {
   return `<!doctype html><html><body style="margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#f5f5f7;padding:32px 16px;color:#1d1d1f">
 <div style="max-width:440px;margin:0 auto;background:#fff;border-radius:22px;padding:32px">
-<div style="font-size:16px;font-weight:600;letter-spacing:-0.02em;margin:0 0 20px">tinybot</div>
+<div style="font-size:16px;font-weight:600;letter-spacing:-0.02em;margin:0 0 20px">TinyBot</div>
 <h1 style="font-size:24px;letter-spacing:-0.02em;margin:0 0 12px">${title}</h1>
 ${body}
 <p style="font-size:13px;color:#6e6e73;line-height:1.5;margin:24px 0 0">${footer}</p>
@@ -35,9 +35,9 @@ async function send(env: Env, to: string, subject: string, html: string, text: s
 }
 
 export async function sendConfirmation(env: Env, to: string, link: string, items: string, notes: string) {
-  const what = items ? `Confirm your email and your tinybot order is in: ${items}. There's nothing to pay now. We'll email you about payment and delivery. ${notes}` : "Confirm your email and you'll get news about tinybot.";
+  const what = items ? `Confirm your email and your TinyBot order is in: ${items}. There's nothing to pay now. We'll email you about payment and delivery. ${notes}` : "Confirm your email and you'll get news about TinyBot.";
   const ignore = "If this wasn't you, ignore this email and you won't hear from us again.";
-  await send(env, to, items ? "Confirm your tinybot order" : "Confirm your email for tinybot updates", layout(items ? "Confirm your order" : "Confirm your email",
+  await send(env, to, items ? "Confirm your TinyBot order" : "Confirm your email for TinyBot updates", layout(items ? "Confirm your order" : "Confirm your email",
     `<p style="font-size:16px;line-height:1.5;margin:0 0 24px">${esc(what)}</p>
 <a href="${esc(link)}" style="display:inline-block;background:#1d1d1f;color:#fff;text-decoration:none;padding:12px 22px;border-radius:980px;font-size:16px;font-weight:500">Confirm</a>`, ignore),
     `${what}\n\n${link}\n\n${ignore}`);
@@ -45,9 +45,9 @@ export async function sendConfirmation(env: Env, to: string, link: string, items
 
 export async function sendCode(env: Env, to: string, code: string) {
   const ignore = "It works once and expires in 15 minutes. If you didn't ask to sign in, ignore this email.";
-  await send(env, to, `Your tinybot sign-in code: ${code}`, layout("Your sign-in code",
+  await send(env, to, `Your TinyBot sign-in code: ${code}`, layout("Your sign-in code",
     `<p style="font-size:34px;letter-spacing:6px;font-weight:600;margin:0;font-family:ui-monospace,Menlo,monospace">${code}</p>`, ignore),
-    `Your tinybot sign-in code: ${code}\n\n${ignore}`);
+    `Your TinyBot sign-in code: ${code}\n\n${ignore}`);
 }
 
 interface List<T> { has_more: boolean; data: T[] }

@@ -42,7 +42,7 @@ const wrangler = (...args) => execFileSync("npx", ["wrangler", ...args, "--persi
 const sql = (q) => JSON.parse(wrangler("d1", "execute", "tinybot", "--local", "--json", "--command", q))[0].results;
 let dev, log = "";
 async function start(key) {
-  writeFileSync(".dev.vars", [`PUBLIC_URL=${BASE}`, "EMAIL_FROM=tinybot <hello@example.com>", `RESEND_API_BASE=http://127.0.0.1:${MOCK}`, "RESEND_SEGMENT=TinyBot",
+  writeFileSync(".dev.vars", [`PUBLIC_URL=${BASE}`, "EMAIL_FROM=TinyBot <hello@example.com>", `RESEND_API_BASE=http://127.0.0.1:${MOCK}`, "RESEND_SEGMENT=TinyBot",
     "ADMIN_EMAILS=boss@example.com", "SECRETS_KEY=test-only", ...(key ? ["RESEND_API_KEY=re_test"] : [])].join("\n") + "\n");
   dev = spawn("npx", ["wrangler", "dev", "--local", "--port", PORT, "--test-scheduled", "--persist-to", tmp], { detached: true, stdio: ["ignore", "pipe", "pipe"] });
   dev.stdout.on("data", (d) => (log += d)); dev.stderr.on("data", (d) => (log += d));
@@ -140,7 +140,7 @@ try {
 
   // The list
   const list = await (await fetch(BASE + "/admin", { headers: { cookie } })).text();
-  assert.match(list, /3 orders</); assert.match(list, /Fully assembled \(Stock grey\)/); assert.match(list, /tinyarm \(Blue\)/); assert.match(list, /3D printed parts kit \(Pink\)/); assert.match(list, /<dt>tinyarm<\/dt><dd>1</); assert.match(list, /ann@example\.com/); assert.match(list, /early@example\.com/); assert.doesNotMatch(list, /class="note"/);
+  assert.match(list, /3 orders</); assert.match(list, /Fully assembled \(Stock grey\)/); assert.match(list, /TinyArm \(Blue\)/); assert.match(list, /3D printed parts kit \(Pink\)/); assert.match(list, /<dt>TinyArm<\/dt><dd>1</); assert.match(list, /ann@example\.com/); assert.match(list, /early@example\.com/); assert.doesNotMatch(list, /class="note"/);
   await join_("=cmd@example.com");
   assert.match(await (await fetch(BASE + "/admin/subscribers.csv", { headers: { cookie } })).text(), /"'=cmd@example\.com","Fully assembled \(Stock grey\)",pending/);
 

@@ -1,10 +1,10 @@
 /** What can be ordered. Prices and descriptions are in public/js/app.js (TB_ITEMS). */
 export const ITEMS: Record<string, string> = {
   bot: "Fully assembled",
-  base: "tinybase",
-  spine: "tinyspine",
-  head: "tinyhead",
-  arm: "tinyarm",
+  base: "TinyBase",
+  spine: "TinySpine",
+  head: "TinyHead",
+  arm: "TinyArm",
   parts: "3D printed parts kit",
   part: "Replacement parts",
 };
@@ -21,6 +21,6 @@ export const KIT_NOTE = "The parts kit is only the 3D printed parts. Motors, ele
 /** The notes that go with an order. */
 export const orderNotes = (ids: string | null) => (/(^|,)parts(:|,|$)/.test(ids ?? "") ? `${KIT_NOTE} ` : "") + LEAD_TIME;
 
-/** "bot:red,arm" → "Fully assembled (Red), tinyarm" */
+/** "bot:red,arm" → "Fully assembled (Red), TinyArm" */
 export const itemNames = (ids: string | null) => (ids ?? "").split(",").map((x) => x.split(":")).filter(([id]) => Object.hasOwn(ITEMS, id))
   .map(([id, color]) => ITEMS[id] + (color && Object.hasOwn(COLORS, color) ? ` (${COLORS[color]})` : "")).join(", ");

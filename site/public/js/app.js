@@ -3,10 +3,10 @@ var TB_COLORS={white:'#F2F2F2',graphite:'#3A3D42',red:'#E5484D',orange:'#F76B15'
 // What can be ordered. The ids, and the colours', are checked against src/items.ts by the tests.
 var TB_ITEMS=[
   {id:'bot',thumb:'bot',name:'Fully assembled',about:'Ready to run',price:'$899'},
-  {id:'base',thumb:'base',name:'tinybase',about:'The base on its own, assembled',price:'$159'},
-  {id:'spine',thumb:'spine',name:'tinyspine',about:'Lift, clavicle and neck',price:'$69'},
-  {id:'head',thumb:'head',name:'tinyhead',about:'With Orbbec 336 and Orange Pi Zero 3W',price:'$499'},
-  {id:'arm',thumb:'arm',name:'tinyarm',about:'One arm and gripper',price:'$114 each'},
+  {id:'base',thumb:'base',name:'TinyBase',about:'The base on its own, assembled',price:'$159'},
+  {id:'spine',thumb:'spine',name:'TinySpine',about:'Lift, clavicle and neck',price:'$69'},
+  {id:'head',thumb:'head',name:'TinyHead',about:'With Orbbec 336 and Orange Pi Zero 3W',price:'$499'},
+  {id:'arm',thumb:'arm',name:'TinyArm',about:'One arm and gripper',price:'$114 each'},
   {id:'parts',thumb:'none',name:'3D printed parts kit',about:'38 printed parts only. Buy motors and hardware separately',price:'$114'},
   {id:'part',thumb:'none',name:'Replacement parts',about:'Any single 3D printed part',price:'$3 each'}];
 // Hero figure, after Vitruvius. Arms out, the grippers reach the sides of a square; arms up, they reach a circle.
@@ -139,7 +139,7 @@ class Component extends DCLogic {
     var y0 = wide ? a.H * 0.08 : 76, y1 = wide ? a.H * 0.85 : Math.max(200, this.heroTop - 22), size = Math.min(y1 - y0, wide ? a.W * 0.5 : a.W * 0.8), ch = Math.cos(h), sh = Math.sin(h);
     var fig = function (x, y) { return [S.px + ch * x + sh * V.z, y, S.pz - sh * x + ch * V.z]; }, fc = fig(0, V.r);
     var A = [fc[0], fc[1], fc[2], h + 0.6, 0.1, 2 * V.r * a.H / (size * 2 * Math.tan(0.3)), wide ? 1 - (size * 1.04 + 72) / a.W : 0, 1 - (y0 + y1) / a.H], B = [S.px, 0.29, S.pz, h + 0.6 + ui.oyaw, 0.2 + ui.opitch, wide ? 1.5 : 2.6, wide ? 0.22 : 0, 0],
-      X = [S.px, 0.385, S.pz, h + 0.32 + ui.oyaw, 0.16 + ui.opitch, wide ? 1.3 : 2.6, wide ? 0.12 : 0, wide ? 0 : 0.2], C = [0, 0.1, 0, 0.45 + ui.oyaw, 0.52 + ui.opitch, wide ? 6.4 : 10.5, wide ? 0.16 : 0, -0.12], cm = [];
+      X = [S.px, 0.385, S.pz, h + 0.32 + ui.oyaw, 0.16 + ui.opitch, wide ? 1.3 : 2.6, wide ? 0.12 : 0, wide ? 0 : 0.2], C = [0, 0.1, 0, 0.45 + ui.oyaw, 0.52 + ui.opitch, wide ? 6.4 : 10.5, 0, 0], cm = [];
     for (i = 0; i < 8; i++) { if (i === 3) { v = A[3] + tbWrap(B[3] - A[3]) * u1; v += tbWrap(X[3] - v) * ux; v += tbWrap(C[3] - v) * u2; } else if (i === 5) { v = Math.exp(Math.log(A[5]) + (Math.log(B[5]) - Math.log(A[5])) * u1); v = Math.exp(Math.log(v) + (Math.log(X[5]) - Math.log(v)) * ux); v = Math.exp(Math.log(v) + (Math.log(C[5]) - Math.log(v)) * u2); } else { v = A[i] + (B[i] - A[i]) * u1; v += (X[i] - v) * ux; v += (C[i] - v) * u2; } cm.push(v); }
     var cam = tbCam({ target: [cm[0], cm[1], cm[2]], yaw: cm[3], pitch: Math.max(0.02, cm[4]), dist: cm[5], ox: cm[6], oy: cm[7] }, a.W, a.H); this.camNow = cam;
     var items = ui.env > 0.35, world = items ? tbSimWorld(S) : { boxes: [], cyls: [] }, blueT = mode === 'auto' && u1 > 0.9 ? 1 : 0;
@@ -176,8 +176,8 @@ class Component extends DCLogic {
     var now = performance.now(), dt = Math.min(0.05, (now - this.last) / 1000); this.last = now; this.frame++;
     var q = function (s) { return document.querySelector(s); }, root = q('[data-tb-root]'), sim = q('[data-tb-sim]'), stage = q('[data-tb-stage]'), ui = this.ui, i;
     if (!root || !sim || !this.S) return;
-    var ih = window.innerHeight || 880, vh = Math.max(560, Math.min(ih, 900));
-    if (this.vh !== vh) { this.vh = vh; sim.style.height = vh + 'px'; sim.style.marginBottom = -vh + 'px'; var secs = document.querySelectorAll('[data-tb-sec]'); for (i = 0; i < secs.length; i++) secs[i].style.minHeight = Math.round(vh * (secs[i].id === 'pose' || secs[i].id === 'parts' ? 1.3 : (secs[i].id === 'get' ? 1.45 : 1))) + 'px'; }
+    var ih = window.innerHeight || 880, vh = Math.max(560, ih);
+    if (this.vh !== vh) { this.vh = vh; sim.style.height = vh + 'px'; sim.style.marginBottom = -vh + 'px'; var secs = document.querySelectorAll('[data-tb-sec]'); for (i = 0; i < secs.length; i++) if (secs[i].id !== 'get') secs[i].style.minHeight = Math.round(vh * (secs[i].id === 'top' ? 1 : 1.3)) + 'px'; }
     // The pill arrives halfway to the second section.
     var pose = q('#pose'), pill = q('[data-tb-pill]'), down = !!pose && pose.getBoundingClientRect().top < (pose.offsetTop - q('#top').offsetTop) / 2;
     if (pill && down !== this.down) { this.down = down; root.classList.toggle('tb-scrolled', down); pill.inert = !down; if (!down && (this.state || {}).copen) this.setState({ copen: false }); }
@@ -203,10 +203,10 @@ class Component extends DCLogic {
       { label: 'iOS app', title: 'The brain and the controller, on your iPhone.', btn: 'Get the app', note: '[App Store link]' },
       { label: 'Linux image', title: 'Flash an SBC. Drive it from any browser.', btn: 'Download the image', note: '[Supported boards]' },
       { label: 'Repo', title: 'Source, firmware and docs in one place.', btn: 'Open the repo', note: '[Repo URL]' },
-      { label: 'Buy', title: 'tinybot, assembled, $899. tinybase on its own, $159.', btn: 'Buy now', note: '' },
+      { label: 'Buy', title: 'TinyBot, assembled, $899. TinyBase on its own, $159.', btn: 'Buy now', note: '' },
       { label: 'Print + BOM', title: 'Print the body. Every other part is off the shelf.', btn: 'Print files', btn2: 'BOM', note: '' }
     ], cur = tabs[tab];
-    var parts = { base: ['Base', 'Printed chassis on four wheels. Sold on its own as tinybase.'], spine: ['Spine', 'A T8 lead screw lifts everything above it.'], clav: ['Clavicle', 'Turns the arms and head together. Its neck ends in a 1/4-20 thread.'],
+    var parts = { base: ['Base', 'Printed chassis on four wheels. Sold on its own as TinyBase.'], spine: ['Spine', 'A T8 lead screw lifts everything above it.'], clav: ['Clavicle', 'Turns the arms and head together. Its neck ends in a 1/4-20 thread.'],
       head: ['Head', 'Two printed shells with an Orbbec 336 and an Orange Pi Zero 3W, on the 1/4-20 neck. Swap in a MagSafe iPhone mount, or any other head.'], arm: ['Arm ×2', 'Left and right are the same part: three bus servos and a rolling wrist.'], grip: ['Gripper ×2', 'Left and right are the same part: one spur gear drives two printed racks.'] };
     return {
       status: st.status || 'Click anything to direct the ringed robot.',

@@ -35,7 +35,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
 
     private func importRobotDocuments(_ contexts: Set<UIOpenURLContext>) {
-        for context in contexts where context.url.pathExtension.lowercased() == "robocar" {
+        for context in contexts where RobotModelArchive.isDocument(context.url) {
             do {
                 let revision = try RobotModelArchive.importFile(context.url, library: RobotModelStorage.library)
                 UserDefaults.standard.set(revision.document.assetHash, forKey: "RobotModel.lastAsset")

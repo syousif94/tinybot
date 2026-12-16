@@ -39,17 +39,17 @@ export function page(title: string, body: string, opts: { status?: number; small
   h.set("referrer-policy", "same-origin");
   h.set("x-robots-tag", "noindex");
   h.set("content-security-policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
-  return new Response(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)} · tinybot</title><style>${STYLE}</style></head><body><main class="${opts.small === false ? "" : "small"}">${body}</main></body></html>`, { status: opts.status ?? 200, headers: h });
+  return new Response(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)} · TinyBot</title><style>${STYLE}</style></head><body><main class="${opts.small === false ? "" : "small"}">${body}</main></body></html>`, { status: opts.status ?? 200, headers: h });
 }
 
-const card = (inner: string) => `<div class="card"><a class="brand" href="/">tinybot</a>${inner}</div>`;
+const card = (inner: string) => `<div class="card"><a class="brand" href="/">TinyBot</a>${inner}</div>`;
 const problem = (error?: string) => (error ? `<p class="err" role="alert">${esc(error)}</p>` : "");
 
 export const message = (title: string, text: string, status = 200) =>
-  page(title, card(`<h1>${esc(title)}</h1><p>${esc(text)}</p><a class="btn" href="/">Back to tinybot</a>`), { status });
+  page(title, card(`<h1>${esc(title)}</h1><p>${esc(text)}</p><a class="btn" href="/">Back to TinyBot</a>`), { status });
 
 export const confirmPage = (email: string, items: string, id: string, token: string) =>
-  page("Confirm", card(`<h1>${items ? "Confirm your order" : "Confirm your email"}</h1><p>${items ? `${esc(items)}, for ${esc(email)}. Nothing to pay now.` : `Get tinybot updates at ${esc(email)}.`}</p>
+  page("Confirm", card(`<h1>${items ? "Confirm your order" : "Confirm your email"}</h1><p>${items ? `${esc(items)}, for ${esc(email)}. Nothing to pay now.` : `Get TinyBot updates at ${esc(email)}.`}</p>
 <form method="post" action="/confirm"><input type="hidden" name="id" value="${esc(id)}"><input type="hidden" name="t" value="${esc(token)}"><button>Confirm</button></form>`));
 
 export const loginPage = (error?: string, status = 200) =>
@@ -67,7 +67,7 @@ const day = (t: number) => `<time datetime="${new Date(t).toISOString()}">${new 
 export function listPage(rows: Subscriber[], counts: Record<string, number>, items: Record<string, number>, note: string | null) {
   const n = Object.values(items).reduce((a, b) => a + b, 0), people = counts.confirmed ?? 0, total = Object.values(counts).reduce((a, b) => a + b, 0);
   const rest = [`${people} confirmed ${people === 1 ? "person" : "people"}`, counts.pending && `${counts.pending} not confirmed`, counts.unsubscribed && `${counts.unsubscribed} unsubscribed`].filter(Boolean).join(", ");
-  return page("Orders", `<div class="bar" style="margin-bottom:16px"><a class="brand" href="/">tinybot</a>
+  return page("Orders", `<div class="bar" style="margin-bottom:16px"><a class="brand" href="/">TinyBot</a>
 <form method="post" action="/admin/logout"><button class="line">Sign out</button></form></div>
 ${note ? `<div class="note">${esc(note)}</div>` : ""}
 <div class="card"><div class="bar" style="margin-bottom:22px"><div><h1 style="margin:0 0 4px">${n} order${n === 1 ? "" : "s"}</h1><p style="margin:0">${rest}</p></div>

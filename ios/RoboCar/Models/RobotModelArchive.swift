@@ -2,6 +2,10 @@ import Foundation
 import ZIPFoundation
 
 enum RobotModelArchive {
+    static let fileExtension = "tb"
+    /// Files exported before the rename used .robocar; they have the same contents.
+    static func isDocument(_ url: URL) -> Bool { [fileExtension, "robocar"].contains(url.pathExtension.lowercased()) }
+
     struct Manifest: Codable {
         var format = 1
         let selected: String
@@ -27,7 +31,9 @@ enum RobotModelArchive {
             guard manifest.count <= 32 * 1024 * 1024 else { throw RobotRigError.invalid("Document history exceeds export limit") }
             let manifestURL = directory.appendingPathComponent("manifest.json")
             try manifest.write(to: manifestURL, options: .atomic)
-            let target = directory.appendingPathComponent("Robot.robocar")
+            let name = library.displayName(selected).components(separatedBy: CharacterSet(charactersIn: "/:\\").union(.controlCharacters)).joined(separator: "-")
+                .trimmingCharacters(in: CharacterSet(charactersIn: ". "))
+            let target = directory.appendingPathComponent(String(name.isEmpty ? "Robot" : name.prefix(60)) + "." + fileExtension)
             let archive = try Archive(url: target, accessMode: .create)
             try archive.addEntry(with: "manifest.json", fileURL: manifestURL, compressionMethod: .deflate)
             try archive.addEntry(with: "model.glb", fileURL: library.assetURL(selected.document.assetHash))

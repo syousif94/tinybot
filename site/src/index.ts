@@ -128,7 +128,7 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
       if (!s) return message("This link doesn't work", "Sign up again on the home page to get a new one.", 400);
       await confirm(env, s.id);
       if (env.RESEND_API_KEY) ctx.waitUntil(tracked(env, () => syncContact(env, s.id)));
-      return message(s.items ? "Your order is in" : "You're on the list", s.items ? `${itemNames(s.items)}. We'll email you about payment and delivery. ${orderNotes(s.items)}` : "We'll email you when there's tinybot news.");
+      return message(s.items ? "Your order is in" : "You're on the list", s.items ? `${itemNames(s.items)}. We'll email you about payment and delivery. ${orderNotes(s.items)}` : "We'll email you when there's TinyBot news.");
     }
     if (path === "/admin/login") return startLogin(req, env, ctx);
     if (path === "/admin/code") return finishLogin(req, env);

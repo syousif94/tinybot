@@ -17,19 +17,14 @@ sc-if[hidden]{display:none}
 
 /* Halfway to the second section, js/app.js adds tb-scrolled: glass fades in behind the icon and name, and the order pill rises at the bottom */
 .tb-home{position:relative;isolation:isolate;pointer-events:auto;display:flex;align-items:center;gap:10px;border-radius:12px;text-decoration:none;font-size:18px;font-weight:600;letter-spacing:-0.02em}
-.tb-home img{display:block;width:44px;height:44px;border-radius:22.5%;background:#3B8EF5}
-.tb-home::before{content:'';position:absolute;z-index:-1;inset:-6px -18px -6px -8px;border-radius:980px;box-sizing:border-box;border:1px solid var(--tb-edge);background:var(--tb-glass);-webkit-backdrop-filter:blur(26px) saturate(190%);backdrop-filter:blur(26px) saturate(190%);box-shadow:0 14px 44px rgba(0,0,0,0.16);opacity:0;transition:opacity 0.25s}
+.tb-home img{display:block;width:44px;height:44px;border-radius:22.5%;background:#3B8EF5;transition:border-radius 0.25s}
+.tb-scrolled .tb-home img{border-radius:50%}
+.tb-home::before{content:'';position:absolute;z-index:-1;inset:-6px -18px -6px -6px;border-radius:980px;box-sizing:border-box;border:1px solid var(--tb-edge);background:var(--tb-glass);-webkit-backdrop-filter:blur(26px) saturate(190%);backdrop-filter:blur(26px) saturate(190%);box-shadow:0 14px 44px rgba(0,0,0,0.16);opacity:0;transition:opacity 0.25s}
 .tb-scrolled .tb-home::before{opacity:1}
 .tb-pill{position:fixed;left:0;right:0;bottom:16px;margin:0 auto;width:fit-content;max-width:calc(100% - 32px);opacity:0;visibility:hidden;transform:translateY(10px);transition:opacity 0.25s,transform 0.25s,visibility 0.25s,background 0.3s,color 0.3s,border-color 0.3s}
 .tb-scrolled .tb-pill{opacity:1;visibility:visible;transform:none}
-@media (prefers-reduced-motion:reduce){.tb-pill,.tb-home::before{transition:none}}
-/* Savings badge on the assembled robot: 5% is $899 against $955 for the pieces, rounded down */
-.tb-save{position:absolute;z-index:1;top:14px;right:12px;display:flex;flex-direction:column;align-items:center;justify-content:center;width:78px;height:78px;border-radius:50%;overflow:hidden;transform:rotate(10deg);background:linear-gradient(135deg,#FFD60A,#FF6A00 45%,#FF2D78);box-shadow:0 8px 22px rgba(255,69,58,0.45),inset 0 0 0 2px rgba(255,255,255,0.55);color:#1D1D1F;font-size:12px;line-height:1;font-weight:600;letter-spacing:0.08em;text-transform:uppercase;animation:tb-pop 3.2s ease-in-out infinite}
-.tb-save b{font-size:27px;font-weight:700;letter-spacing:-0.04em;margin-top:2px}
-.tb-save::after{content:'';position:absolute;inset:0;background:linear-gradient(110deg,transparent 35%,rgba(255,255,255,0.75) 50%,transparent 65%);transform:translateX(-100%);animation:tb-shine 3.2s ease-in-out infinite}
-@keyframes tb-pop{0%,70%,100%{transform:rotate(10deg)}80%{transform:rotate(4deg) scale(1.08)}90%{transform:rotate(13deg) scale(1.03)}}
-@keyframes tb-shine{0%,60%{transform:translateX(-100%)}95%,100%{transform:translateX(100%)}}
-@media (prefers-reduced-motion:reduce){.tb-save,.tb-save::after{animation:none}}
+@media (prefers-reduced-motion:reduce){.tb-pill,.tb-home::before,.tb-home img{transition:none}}
+.tb-glass{position:sticky;bottom:88px;align-self:flex-start;max-width:340px;box-sizing:border-box;display:flex;flex-direction:column;gap:6px;padding:14px 18px;border-radius:22px;border:1px solid var(--tb-edge);background:var(--tb-glass);-webkit-backdrop-filter:blur(26px) saturate(190%);backdrop-filter:blur(26px) saturate(190%);box-shadow:0 14px 44px rgba(0,0,0,0.16)}
 /* Order form */
 .tb-field{box-sizing:border-box;width:100%;border:1px solid var(--tb-edge);background:var(--tb-glass);-webkit-backdrop-filter:blur(26px) saturate(190%);backdrop-filter:blur(26px) saturate(190%);box-shadow:0 0 0 1px rgba(0,0,0,0.12),0 14px 44px rgba(0,0,0,0.1)}
 .tb-pick{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:60px;padding:8px 18px;border-radius:30px;color:var(--tb-ink);font:400 17px -apple-system,BlinkMacSystemFont,'Inter',sans-serif;text-align:left;cursor:pointer}

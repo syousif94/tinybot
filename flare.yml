@@ -10,7 +10,7 @@ services:
       compatibility_date: 2026-11-01
       vars:
         PUBLIC_URL: https://tinybot.sammyy.dev
-        EMAIL_FROM: tinybot <tinybot@sammyy.dev>
+        EMAIL_FROM: TinyBot <tinybot@sammyy.dev>
         RESEND_API_BASE: https://api.resend.com
         RESEND_SEGMENT: TinyBot
       secrets_file: .prod.vars        # ADMIN_EMAILS, and SECRETS_KEY from Flare; not in git

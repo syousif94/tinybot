@@ -5,13 +5,13 @@
 	<key>UTExportedTypeDeclarations</key>
 	<array><dict>
 		<key>UTTypeIdentifier</key><string>me.syousif.robocar.document</string>
-		<key>UTTypeDescription</key><string>Robot Model Document</string>
+		<key>UTTypeDescription</key><string>TinyBot Document</string>
 		<key>UTTypeConformsTo</key><array><string>public.data</string></array>
-		<key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>robocar</string></array></dict>
+		<key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>tb</string><string>robocar</string></array></dict>
 	</dict></array>
 	<key>CFBundleDocumentTypes</key>
 	<array><dict>
-		<key>CFBundleTypeName</key><string>Robot Model Document</string>
+		<key>CFBundleTypeName</key><string>TinyBot Document</string>
 		<key>CFBundleTypeRole</key><string>Editor</string>
 		<key>LSHandlerRank</key><string>Owner</string>
 		<key>LSItemContentTypes</key><array><string>me.syousif.robocar.document</string></array>

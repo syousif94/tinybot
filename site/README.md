@@ -1,6 +1,6 @@
 # tinybot.sammyy.dev
 
-The tinybot website and its order list: one Cloudflare Worker, deployed by Flare from `../flare.yml`.
+The TinyBot website and its order list: one Cloudflare Worker, deployed by Flare from `../flare.yml`.
 Flare rebuilds and redeploys it when `public/`, `src/` or `migrations/` changes.
 
 - `public/` is the page: plain HTML, CSS and JavaScript. `build.mjs` bundles these files into the Worker, so
