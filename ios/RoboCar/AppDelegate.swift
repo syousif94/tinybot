@@ -23,8 +23,8 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         guard builder.system == UIMenuSystem.main else { return }
 
         let modeMenu = UIMenu(title: "Mode", children: [
-            UICommand(title: "Remote Controller", action: #selector(switchToController)),
-            UICommand(title: "Robot Host", action: #selector(switchToHost))
+            UICommand(title: "Controller", action: #selector(switchToController)),
+            UICommand(title: "Brain", action: #selector(switchToHost))
         ])
         builder.insertSibling(modeMenu, beforeMenu: .window)
     }

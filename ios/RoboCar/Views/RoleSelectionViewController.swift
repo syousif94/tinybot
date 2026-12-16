@@ -12,42 +12,45 @@ final class RoleSelectionViewController: UIViewController {
         super.viewDidLoad()
         view.backgroundColor = .black
 
+        let icon = UIImageView(image: UIImage(named: "BrandIcon"))
+        icon.contentMode = .scaleAspectFit
+
         let title = UILabel()
-        title.translatesAutoresizingMaskIntoConstraints = false
-        title.text = "RoboCar"
+        title.text = "TinyBot"
         title.textColor = .white
         title.font = .systemFont(ofSize: 34, weight: .bold)
-        view.addSubview(title)
+        title.accessibilityTraits = .header
 
-        let robotButton = makeButton("Robot Host")
-        let controllerButton = makeButton("Remote Controller")
-        robotButton.addTarget(self, action: #selector(robotTapped), for: .touchUpInside)
+        let controllerButton = makeButton("Controller", fontSize: 18)
+        let brainButton = makeButton("Brain", fontSize: 15)
         controllerButton.addTarget(self, action: #selector(controllerTapped), for: .touchUpInside)
-        view.addSubview(robotButton)
-        view.addSubview(controllerButton)
+        brainButton.addTarget(self, action: #selector(robotTapped), for: .touchUpInside)
+
+        let stack = UIStackView(arrangedSubviews: [icon, title, controllerButton, brainButton])
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        stack.axis = .vertical
+        stack.alignment = .center
+        stack.spacing = 16
+        stack.setCustomSpacing(36, after: title)
+        view.addSubview(stack)
 
         NSLayoutConstraint.activate([
-            title.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-            title.bottomAnchor.constraint(equalTo: robotButton.topAnchor, constant: -36),
-
-            robotButton.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-            robotButton.centerYAnchor.constraint(equalTo: view.centerYAnchor, constant: -24),
-            robotButton.widthAnchor.constraint(equalToConstant: 260),
-            robotButton.heightAnchor.constraint(equalToConstant: 54),
-
-            controllerButton.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-            controllerButton.topAnchor.constraint(equalTo: robotButton.bottomAnchor, constant: 16),
-            controllerButton.widthAnchor.constraint(equalTo: robotButton.widthAnchor),
-            controllerButton.heightAnchor.constraint(equalTo: robotButton.heightAnchor)
+            stack.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            stack.centerYAnchor.constraint(equalTo: view.centerYAnchor),
+            icon.widthAnchor.constraint(equalToConstant: 120),
+            icon.heightAnchor.constraint(equalToConstant: 120),
+            controllerButton.widthAnchor.constraint(equalToConstant: 260),
+            controllerButton.heightAnchor.constraint(equalToConstant: 54),
+            brainButton.widthAnchor.constraint(equalToConstant: 150),
+            brainButton.heightAnchor.constraint(equalToConstant: 44)
         ])
     }
 
-    private func makeButton(_ title: String) -> UIButton {
+    private func makeButton(_ title: String, fontSize: CGFloat) -> UIButton {
         let button = UIButton(type: .system)
-        button.translatesAutoresizingMaskIntoConstraints = false
         button.setTitle(title, for: .normal)
         button.setTitleColor(.white, for: .normal)
-        button.titleLabel?.font = .systemFont(ofSize: 18, weight: .semibold)
+        button.titleLabel?.font = .systemFont(ofSize: fontSize, weight: .semibold)
         button.backgroundColor = UIColor(white: 0.2, alpha: 1)
         button.layer.cornerRadius = 10
         return button

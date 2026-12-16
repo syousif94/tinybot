@@ -1437,7 +1437,7 @@ private final class RemoteControlSettingsViewController: PanelViewController {
         let doneButton = makeIconButton("xmark.circle.fill", action: #selector(doneTapped))
         view.addSubview(doneButton)
 
-        let switchModeButton = makeButton("Switch to Robot Host", systemImageName: "arrow.triangle.2.circlepath", action: #selector(switchToRobotTapped))
+        let switchModeButton = makeButton("Switch to Brain", systemImageName: "arrow.triangle.2.circlepath", action: #selector(switchToRobotTapped))
         view.addSubview(switchModeButton)
 
         let robotModelButton = makeButton("Model Editor", systemImageName: "cube.transparent", action: #selector(openRobotModelTapped))
