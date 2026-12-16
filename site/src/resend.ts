@@ -34,12 +34,13 @@ async function send(env: Env, to: string, subject: string, html: string, text: s
   await call(env, "POST", "/emails", { from: env.EMAIL_FROM, to: [to], subject, html, text });
 }
 
-export async function sendConfirmation(env: Env, to: string, link: string) {
-  const ignore = "If you didn't sign up, ignore this email and you won't hear from us again.";
-  await send(env, to, "Confirm your email for tinybot updates", layout("Confirm your email",
-    `<p style="font-size:16px;line-height:1.5;margin:0 0 24px">One tap and you'll get news about tinybot.</p>
+export async function sendConfirmation(env: Env, to: string, link: string, items: string) {
+  const what = items ? `Confirm your email and your tinybot pre-order is in: ${items}. There's nothing to pay now. We'll email you when it's ready, with news along the way.` : "Confirm your email and you'll get news about tinybot.";
+  const ignore = "If this wasn't you, ignore this email and you won't hear from us again.";
+  await send(env, to, items ? "Confirm your tinybot pre-order" : "Confirm your email for tinybot updates", layout(items ? "Confirm your pre-order" : "Confirm your email",
+    `<p style="font-size:16px;line-height:1.5;margin:0 0 24px">${esc(what)}</p>
 <a href="${esc(link)}" style="display:inline-block;background:#1d1d1f;color:#fff;text-decoration:none;padding:12px 22px;border-radius:980px;font-size:16px;font-weight:500">Confirm</a>`, ignore),
-    `Confirm your email to get news about tinybot:\n${link}\n\n${ignore}`);
+    `${what}\n\n${link}\n\n${ignore}`);
 }
 
 export async function sendCode(env: Env, to: string, code: string) {

@@ -7,7 +7,7 @@ import { build } from "esbuild";
 
 const root = fileURLToPath(new URL(".", import.meta.url));
 const pub = join(root, "public");
-const TYPES = { ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml", ".txt": "text/plain; charset=utf-8" };
+const TYPES = { ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".txt": "text/plain; charset=utf-8" };
 const hash = (s) => createHash("sha256").update(s).digest("hex").slice(0, 16);
 
 const files = {};
@@ -15,9 +15,10 @@ for (const e of readdirSync(pub, { recursive: true, withFileTypes: true })) {
   if (!e.isFile() || e.name.startsWith(".")) continue;
   const path = join(e.parentPath, e.name);
   const type = TYPES[extname(e.name)];
-  if (!type) throw new Error(`public/${relative(pub, path)}: only text files (${Object.keys(TYPES).join(" ")}) can be bundled`);
-  const body = readFileSync(path, "utf8");
-  files["/" + relative(pub, path)] = { type, body, etag: hash(body) };
+  if (!type) throw new Error(`public/${relative(pub, path)}: add its type to build.mjs`);
+  const base64 = e.name.endsWith(".png"); // binary files travel as base64
+  const body = readFileSync(path, base64 ? "base64" : "utf8");
+  files["/" + relative(pub, path)] = { type, body, base64, etag: hash(body) };
 }
 // Version the page's own scripts and styles, so they can be cached for good.
 const page = files["/index.html"];

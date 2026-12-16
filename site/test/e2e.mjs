@@ -1,7 +1,7 @@
 // End-to-end test: the built Worker in `wrangler dev` with a local D1, against a fake Resend. Run: npm test
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -55,7 +55,7 @@ async function stop() {
 }
 
 const post = (path, fields, headers = {}) => fetch(BASE + path, { method: "POST", redirect: "manual", body: new URLSearchParams(fields), headers: { origin: BASE, ...headers } });
-const join_ = (email, extra = {}) => post("/api/subscribe", { email, ...extra }, { accept: "application/json" });
+const join_ = (email, extra = {}) => post("/api/preorder", { item: "bot", email, ...extra }, { accept: "application/json" });
 const cron = () => fetch(BASE + "/__scheduled?cron=*/15+*+*+*+*");
 const mailTo = (to, n = 1) => until(`email ${n} to ${to}`, () => mails.filter((m) => m.to[0] === to)[n - 1]);
 const status = (email) => sql(`SELECT status FROM subscribers WHERE email = '${email}'`)[0]?.status;
@@ -86,13 +86,20 @@ try {
   assert.equal((await fetch(BASE, { headers: { "if-none-match": home.headers.get("etag") } })).status, 304);
   assert.equal((await fetch(BASE + "/nope")).status, 404);
 
+  // Every item the page offers is one the Worker knows.
+  const icon = await fetch(BASE + "/assets/icon.png"); assert.equal((await icon.arrayBuffer()).byteLength, statSync("public/assets/icon.png").size);
+  const ids = (file, re) => [...readFileSync(file, "utf8").matchAll(re)].map((m) => m[1]).sort().join();
+  assert.equal(ids("public/js/app.js", /\{id:'(\w+)',thumb/g), ids("src/items.ts", /^  (\w+): "/gm));
+
   // Signing up
   assert.equal((await join_("not an email")).status, 400);
   assert.equal((await join_("bot@example.com", { website: "x" })).status, 200);
   assert.equal(status("bot@example.com"), undefined, "bots aren't stored");
-  assert.equal((await post("/api/subscribe", { email: "x@example.com" }, { origin: "https://evil.example" })).status, 403);
+  assert.equal((await post("/api/preorder", { email: "x@example.com" }, { origin: "https://evil.example" })).status, 403);
   await join_(" Ann@Example.com "); const mail = await mailTo("ann@example.com");
-  await join_("ann@example.com"); await sleep(400);
+  await join_("ann@example.com", { item: "arm" }); await sleep(400);
+  assert.equal((await join_("ann@example.com", { item: "yacht" })).status, 400);
+  assert.match(mail.text, /Fully assembled/);
   assert.equal(mails.filter((m) => m.to[0] === "ann@example.com").length, 1, "signing up twice doesn't send twice");
 
   // Confirming: opening the link isn't enough, pressing the button is.
@@ -130,9 +137,9 @@ try {
 
   // The list
   const list = await (await fetch(BASE + "/admin", { headers: { cookie } })).text();
-  assert.match(list, /1 subscriber</); assert.match(list, /ann@example\.com/); assert.match(list, /early@example\.com/); assert.doesNotMatch(list, /class="note"/);
+  assert.match(list, /2 pre-orders</); assert.match(list, /Fully assembled, tinyarm|tinyarm, Fully assembled/); assert.match(list, /<dt>tinyarm<\/dt><dd>1</); assert.match(list, /ann@example\.com/); assert.match(list, /early@example\.com/); assert.doesNotMatch(list, /class="note"/);
   await join_("=cmd@example.com");
-  assert.match(await (await fetch(BASE + "/admin/subscribers.csv", { headers: { cookie } })).text(), /"'=cmd@example\.com",pending/);
+  assert.match(await (await fetch(BASE + "/admin/subscribers.csv", { headers: { cookie } })).text(), /"'=cmd@example\.com","Fully assembled",pending/);
 
   // Unsubscribing through a Resend broadcast comes back, and signing up again undoes it.
   contacts.get("ann@example.com").unsubscribed = true;

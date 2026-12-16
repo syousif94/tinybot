@@ -15,7 +15,23 @@ a:focus-visible,button:focus-visible{outline:3px solid #0071E3;outline-offset:2p
 sc-if,sc-for{display:contents}
 sc-if[hidden]{display:none}
 
+/* Header: the icon stays; its name makes way for the pill, which js/app.js shows halfway to the second section */
+.tb-home{pointer-events:auto;display:flex;align-items:center;gap:10px;border-radius:12px;text-decoration:none;font-size:18px;font-weight:600;letter-spacing:-0.02em}
+.tb-home img{display:block;width:44px;height:44px;border-radius:22.5%;background:#3B8EF5}
+.tb-word{transition:opacity 0.25s}.tb-scrolled .tb-word{opacity:0}
+.tb-pill{opacity:0;visibility:hidden;transform:translateY(-10px);transition:opacity 0.25s,transform 0.25s,visibility 0.25s,background 0.3s,color 0.3s,border-color 0.3s!important}
+.tb-scrolled .tb-pill{opacity:1;visibility:visible;transform:none}
+@media (prefers-reduced-motion:reduce){.tb-pill,.tb-word{transition:none!important}}
+/* Pre-order form */
+.tb-field{box-sizing:border-box;width:100%;border:1px solid var(--tb-edge);background:var(--tb-glass);-webkit-backdrop-filter:blur(26px) saturate(190%);backdrop-filter:blur(26px) saturate(190%);box-shadow:0 0 0 1px rgba(0,0,0,0.12),0 14px 44px rgba(0,0,0,0.1)}
+.tb-pick{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:60px;padding:8px 18px;border-radius:30px;color:var(--tb-ink);font:400 17px -apple-system,BlinkMacSystemFont,'Inter',sans-serif;text-align:left;cursor:pointer}
+.tb-mail{display:flex;gap:4px;padding:4px;border-radius:980px}
 .tb-mail:focus-within{outline:3px solid #0071E3;outline-offset:2px}
+.tb-mail input{flex:1;min-width:0;height:44px;box-sizing:border-box;padding:0 8px 0 18px;border:0;background:transparent;color:inherit;outline:none;font:400 17px -apple-system,BlinkMacSystemFont,'Inter',sans-serif}
 .tb-mail input::placeholder{color:var(--tb-sub);opacity:0.8}
+.tb-menu{position:absolute;z-index:5;left:0;right:0;top:calc(100% + 6px);max-height:min(290px,38vh);overflow-y:auto;overscroll-behavior:contain;box-sizing:border-box;padding:6px;border-radius:26px;background:#FFFFFF;box-shadow:0 0 0 1px rgba(0,0,0,0.1),0 20px 60px rgba(0,0,0,0.22);color:#1D1D1F;--tb-sub:#48484A}
+.tb-item{display:flex;align-items:center;gap:12px;width:100%;min-height:56px;padding:4px 14px 4px 8px;border:0;border-radius:20px;background:transparent;color:inherit;font:400 16px -apple-system,BlinkMacSystemFont,'Inter',sans-serif;text-align:left;cursor:pointer}
+.tb-item:hover{background:rgba(127,127,127,0.12)}.tb-item[aria-pressed="true"]{background:rgba(0,113,227,0.12)}
+.tb-item canvas{display:block;width:64px;height:48px;flex-shrink:0}
 /* Narrow screens: the hero figure stands above the copy (js/app.js reads where the copy starts) */
 @media (max-width:899px){#top{justify-content:flex-start!important;padding-top:clamp(230px,36vh,400px)!important}}

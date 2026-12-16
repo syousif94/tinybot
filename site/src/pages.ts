@@ -1,3 +1,4 @@
+import { ITEMS, itemNames } from "./items";
 import type { Subscriber } from "./list";
 import { esc } from "./util";
 
@@ -25,8 +26,10 @@ button,.btn{display:inline-flex;align-items:center;min-height:44px;padding:0 20p
 table{width:100%;border-collapse:collapse;font-size:15px}
 th{text-align:left;font-size:13px;font-weight:500;color:var(--sub);padding:0 12px 10px 0}
 td{border-top:1px solid var(--line);padding:12px 12px 12px 0;overflow-wrap:anywhere}
+.items{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:16px;margin:0 0 26px}
+.items div{display:flex;flex-direction:column-reverse}.items dt{font-size:13px;color:var(--sub)}.items dd{margin:0;font-size:22px;font-weight:600}
 td:last-child,th:last-child{padding-right:0;text-align:right;white-space:nowrap}
-@media(max-width:560px){thead{display:none}tr{display:flex;flex-wrap:wrap;justify-content:space-between;border-top:1px solid var(--line);padding:12px 0}td{border:0;padding:0;font-size:14px;color:var(--sub)}td:first-child{flex:0 0 100%;font-size:16px;color:var(--ink);margin-bottom:2px}}
+@media(max-width:560px){thead{display:none}tr{display:flex;flex-wrap:wrap;justify-content:space-between;border-top:1px solid var(--line);padding:12px 0}td{border:0;padding:0;font-size:14px;color:var(--sub)}td:first-child{flex:0 0 100%;font-size:16px;color:var(--ink)}td:nth-child(2){flex:0 0 100%;color:var(--ink);margin-bottom:2px}}
 `;
 
 export function page(title: string, body: string, opts: { status?: number; small?: boolean; headers?: HeadersInit } = {}): Response {
@@ -45,8 +48,8 @@ const problem = (error?: string) => (error ? `<p class="err" role="alert">${esc(
 export const message = (title: string, text: string, status = 200) =>
   page(title, card(`<h1>${esc(title)}</h1><p>${esc(text)}</p><a class="btn" href="/">Back to tinybot</a>`), { status });
 
-export const confirmPage = (email: string, id: string, token: string) =>
-  page("Confirm your email", card(`<h1>Confirm your email</h1><p>Get tinybot updates at ${esc(email)}.</p>
+export const confirmPage = (email: string, items: string, id: string, token: string) =>
+  page("Confirm", card(`<h1>${items ? "Confirm your pre-order" : "Confirm your email"}</h1><p>${items ? `${esc(items)}, for ${esc(email)}. Nothing to pay now.` : `Get tinybot updates at ${esc(email)}.`}</p>
 <form method="post" action="/confirm"><input type="hidden" name="id" value="${esc(id)}"><input type="hidden" name="t" value="${esc(token)}"><button>Confirm</button></form>`));
 
 export const loginPage = (error?: string, status = 200) =>
@@ -58,18 +61,19 @@ export const codePage = (id: string, error?: string, status = 200) =>
 <form method="post" action="/admin/code"><input type="hidden" name="id" value="${esc(id)}"><label for="code">Code</label><input class="code" id="code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required autofocus>
 <div class="acts"><button>Sign in</button><a class="btn line" href="/admin">Start again</a></div></form>`), { status });
 
-const LABEL = { pending: "Not confirmed", confirmed: "Subscribed", unsubscribed: "Unsubscribed" };
+const LABEL = { pending: "Not confirmed", confirmed: "Confirmed", unsubscribed: "Unsubscribed" };
 const day = (t: number) => `<time datetime="${new Date(t).toISOString()}">${new Date(t).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })}</time>`;
 
-export function listPage(rows: Subscriber[], counts: Record<string, number>, note: string | null) {
-  const n = counts.confirmed ?? 0, total = Object.values(counts).reduce((a, b) => a + b, 0);
-  const rest = [counts.pending && `${counts.pending} not confirmed`, counts.unsubscribed && `${counts.unsubscribed} unsubscribed`].filter(Boolean).join(", ");
-  return page("Mailing list", `<div class="bar" style="margin-bottom:16px"><a class="brand" href="/">tinybot</a>
+export function listPage(rows: Subscriber[], counts: Record<string, number>, items: Record<string, number>, note: string | null) {
+  const n = Object.values(items).reduce((a, b) => a + b, 0), people = counts.confirmed ?? 0, total = Object.values(counts).reduce((a, b) => a + b, 0);
+  const rest = [`${people} confirmed ${people === 1 ? "person" : "people"}`, counts.pending && `${counts.pending} not confirmed`, counts.unsubscribed && `${counts.unsubscribed} unsubscribed`].filter(Boolean).join(", ");
+  return page("Pre-orders", `<div class="bar" style="margin-bottom:16px"><a class="brand" href="/">tinybot</a>
 <form method="post" action="/admin/logout"><button class="line">Sign out</button></form></div>
 ${note ? `<div class="note">${esc(note)}</div>` : ""}
-<div class="card"><div class="bar" style="margin-bottom:22px"><div><h1 style="margin:0 0 4px">${n} subscriber${n === 1 ? "" : "s"}</h1><p style="margin:0">${rest || "Mailing list"}</p></div>
+<div class="card"><div class="bar" style="margin-bottom:22px"><div><h1 style="margin:0 0 4px">${n} pre-order${n === 1 ? "" : "s"}</h1><p style="margin:0">${rest}</p></div>
 <div class="acts"><a class="btn line" href="/admin/subscribers.csv">Download CSV</a><a class="btn" href="https://resend.com/broadcasts" target="_blank" rel="noopener">Write an update</a></div></div>
-${rows.length ? `<table><thead><tr><th scope="col">Email</th><th scope="col">Status</th><th scope="col">Signed up</th></tr></thead><tbody>${rows
-    .map((s) => `<tr><td>${esc(s.email)}</td><td>${LABEL[s.status]}</td><td>${day(s.created_at)}</td></tr>`).join("")}</tbody></table>${total > rows.length ? `<p style="margin:16px 0 0">Showing the newest ${rows.length}. The CSV has all ${total}.</p>` : ""}`
-    : `<p style="margin:0">Nobody has signed up yet.</p>`}</div>`, { small: false });
+${n ? `<dl class="items">${Object.entries(ITEMS).filter(([id]) => items[id]).map(([id, name]) => `<div><dt>${name}</dt><dd>${items[id]}</dd></div>`).join("")}</dl>` : ""}
+${rows.length ? `<table><thead><tr><th scope="col">Email</th><th scope="col">Pre-ordered</th><th scope="col">Status</th><th scope="col">Signed up</th></tr></thead><tbody>${rows
+    .map((s) => `<tr><td>${esc(s.email)}</td><td>${esc(itemNames(s.items)) || "Updates only"}</td><td>${LABEL[s.status]}</td><td>${day(s.created_at)}</td></tr>`).join("")}</tbody></table>${total > rows.length ? `<p style="margin:16px 0 0">Showing the newest ${rows.length}. The CSV has all ${total}.</p>` : ""}`
+    : `<p style="margin:0">No pre-orders yet.</p>`}</div>`, { small: false });
 }

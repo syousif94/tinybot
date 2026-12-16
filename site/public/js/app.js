@@ -1,5 +1,14 @@
 // Page logic: scroll scenes, pointer/keyboard input, colours, thumbnails, UI state.
 var TB_COLORS={white:'#F2F2F2',graphite:'#3A3D42',red:'#E5484D',orange:'#F76B15',yellow:'#F5C518',green:'#30A46C',blue:'#0B6BF2',pink:'#FF5FA2'},TB_COLOR_NAMES={stock:'Stock grey',white:'White',graphite:'Graphite',red:'Red',orange:'Orange',yellow:'Yellow',green:'Green',blue:'Blue',pink:'Pink',mix:'Mix and match',silver:'Silver metallic'};
+// What can be pre-ordered. The ids are checked against src/items.ts by the tests.
+var TB_ITEMS=[
+  {id:'bot',thumb:'bot',name:'Fully assembled',about:'Ready to run',price:'$899'},
+  {id:'base',thumb:'base',name:'tinybase',about:'The base on its own, assembled',price:'$159'},
+  {id:'spine',thumb:'spine',name:'tinyspine',about:'Lift, clavicle and neck',price:'$69'},
+  {id:'head',thumb:'head',name:'tinyhead',about:'With Orbbec 336 and Orange Pi Zero 3W',price:'$500'},
+  {id:'arm',thumb:'arm',name:'tinyarm',about:'One arm and gripper',price:'$114 each'},
+  {id:'parts',thumb:'none',name:'All the parts',about:'38 parts at $3 each. You build it',price:'$114'},
+  {id:'part',thumb:'none',name:'Replacement parts',about:'Any single part',price:'$3 each'}];
 // Hero figure, after Vitruvius. Arms out, the grippers reach the sides of a square; arms up, they reach a circle.
 // Both stand on the floor in the robot's front plane (z, in metres from its centre).
 var TB_VIT={z:0.155,r:0.403,half:0.345,tall:0.5435,out:{L1:1.05,L2:0,L3:0,R1:-1.05,R2:0,R3:0},up:{L1:1.05,L2:0,L3:-0.6,R1:-1.05,R2:0,R3:-0.6}};
@@ -17,12 +26,14 @@ class Component extends DCLogic {
     var W = 480, H = 360, self = this, kinds = { bot: { target: [0, 0.29, 0], yaw: 0.6, pitch: 0.16, dist: 1.02 }, base: { target: [0, 0.05, 0], yaw: 0.7, pitch: 0.34, dist: 0.5, only: ['base'] }, spine: { target: [0, 0.22, -0.02], yaw: 0.6, pitch: 0.16, dist: 0.72, only: ['spine', 'clav'] }, head: { target: [0, 0.465, 0.01], yaw: 0.6, pitch: 0.12, dist: 0.36, only: ['head'] }, arm: { target: [0.125, 0.43, 0.06], yaw: 1.15, pitch: 0.2, dist: 0.74, only: ['armL', 'gripL'] } }, imgs = {};
     Object.keys(kinds).forEach(function (k) { var q = kinds[k], px = tbGLFrame(self.R, self.bot2, tbCam(q, W, H), [{ px: 0, pz: 0, heading: 0, vals: { L3: -0.21, R3: -0.21, lift: -0.01 } }], { boxes: [], cyls: [] }, null, null, { target: { w: W, h: H, only: q.only || null }, paint: self.paint(st.color || 'stock') });
       var tmp = document.createElement('canvas'); tmp.width = W; tmp.height = H; var id = new ImageData(W, H), y; for (y = 0; y < H; y++) id.data.set(px.subarray((H - 1 - y) * W * 4, (H - y) * W * 4), y * W * 4); tmp.getContext('2d').putImageData(id, 0, 0); imgs[k] = tmp; });
-    for (var i = 0; i < cvs.length; i++) { var cv = cvs[i], g = cv.getContext('2d'); g.clearRect(0, 0, cv.width, cv.height); g.imageSmoothingQuality = 'high'; g.drawImage(imgs[cv.getAttribute('data-tb-thumb')] || imgs.bot, 0, 0, cv.width, cv.height); }
+    for (var i = 0; i < cvs.length; i++) { var cv = cvs[i], g = cv.getContext('2d'); g.clearRect(0, 0, cv.width, cv.height); if (cv.getAttribute('data-tb-thumb') === 'none') continue; g.imageSmoothingQuality = 'high'; g.drawImage(imgs[cv.getAttribute('data-tb-thumb')] || imgs.bot, 0, 0, cv.width, cv.height); }
   }
   zone() { var u = this.ui; return u.u1 < 0.5 ? 'A' : (u.u2 >= 0.5 ? 'C' : (u.ex >= 0.5 ? 'X' : 'B')); }
   halt(msg) { var S = this.S; if (!S) return; this.ui.manualUntil = S.t + 8; S.userTask = false; if (S.steps.length || S.path) { S.steps = []; S.path = null; S.goal = null; } S.arm = null; tbRelease(S); if (S.hold >= 0) S.W.cups[S.hold].claim = S.id; if (msg) S.status = msg; }
   componentDidMount() {
     var self = this;
+    document.addEventListener('click', function (e) { if ((self.state || {}).items && !e.target.closest('[data-tb-items]')) self.setState({ items: false }); });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && (self.state || {}).items) { self.setState({ items: false }); document.querySelector('.tb-pick').focus(); } });
     this.t0 = performance.now(); this.last = this.t0; this.frame = 0;
     this.bot2 = tbDecode(); var W = tbWorldNew(); this.statics = tbSimStatic(W);
     this.robots = [tbSimNew(W, 0, 0, 0.7, 0, 'cups'), tbSimNew(W, 1, 0.3, 0, 3.1, 'sweep'), tbSimNew(W, 2, -1.0, -0.3, 3.1, 'groc'), tbSimNew(W, 3, 1.0, -0.3, 3.1, 'dish')];
@@ -167,6 +178,9 @@ class Component extends DCLogic {
     if (!root || !sim || !this.S) return;
     var ih = window.innerHeight || 880, vh = Math.max(560, Math.min(ih, 900));
     if (this.vh !== vh) { this.vh = vh; sim.style.height = vh + 'px'; sim.style.marginBottom = -vh + 'px'; var secs = document.querySelectorAll('[data-tb-sec]'); for (i = 0; i < secs.length; i++) secs[i].style.minHeight = Math.round(vh * (secs[i].id === 'pose' || secs[i].id === 'parts' ? 1.3 : (secs[i].id === 'get' ? 1.45 : 1))) + 'px'; }
+    // The pill arrives halfway to the second section.
+    var pose = q('#pose'), pill = q('[data-tb-pill]'), down = !!pose && pose.getBoundingClientRect().top < (pose.offsetTop - q('#top').offsetTop) / 2;
+    if (pill && down !== this.down) { this.down = down; root.classList.toggle('tb-scrolled', down); pill.inert = !down; if (!down && (this.state || {}).copen) this.setState({ copen: false }); }
     this.still = this.props.motion === false || (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
     var rr = root.getBoundingClientRect(), s = rr.height - ih > 120 ? Math.max(0, -rr.top) / vh : 0, mode = (this.state || {}).mode || 'auto', t = this.still ? 2 : (now - this.t0) / 1000;
     ui.u1 = tbSm(s, 0.1, 0.8); ui.ux = tbSm(s, 1.4, 2.0); ui.uxo = tbSm(s, 2.6, 3.05); ui.ex = ui.ux * (1 - ui.uxo); ui.u2 = tbSm(s, 2.7, 3.4); ui.env = tbSm(s, 2.95, 3.5);
@@ -204,7 +218,13 @@ class Component extends DCLogic {
       tabTitle: cur.title, tabBtn: cur.btn, tabNote: cur.note, tabBtn2: cur.btn2 || '', hasBtn2: !!cur.btn2,
       colorName: TB_COLOR_NAMES[st.color || 'stock'],
       col: (function () { var o = {}, cur = st.color || 'stock'; Object.keys(TB_COLOR_NAMES).forEach(function (k) { o[k] = { on: k === cur, pick: function () { if (k === 'mix') self.ui.mixSeed = (self.ui.mixSeed || 3) + 5; self.setState({ color: k }); } }; }); return o; })(),
-      buyOpen: !!st.buy, buyToggle: function () { self.setState({ buy: !(self.state || {}).buy }); },
+      item: TB_ITEMS.filter(function (x) { return x.id === (st.item || 'bot'); })[0],
+      itemsOpen: !!st.items, itemsToggle: function () { self.setState({ items: !(self.state || {}).items }); },
+      items: TB_ITEMS.map(function (x) { return Object.assign({ on: x.id === (st.item || 'bot'), pick: function () { self.setState({ item: x.id, items: false }); document.querySelector('.tb-pick').focus(); } }, x); }),
+      pre: (function () { // every Pre-order button leads to the form, with its item chosen
+        var o = {}, go = function (id) { return function (e) { e.preventDefault(); self.setState(id ? { item: id, items: false, copen: false } : { items: false, copen: false });
+          document.getElementById('preorder').scrollIntoView({ block: 'center', behavior: self.still ? 'auto' : 'smooth' }); document.getElementById('tb-email').focus({ preventScroll: true }); }; };
+        TB_ITEMS.forEach(function (x) { o[x.id] = go(x.id); }); o.go = go(null); return o; })(),
       parts: ['base', 'spine', 'clav', 'head', 'arm', 'grip'].map(function (k) { return { label: parts[k][0], on: k === part, off: k !== part, pick: function () { self.setState({ part: k }); } }; }),
       partName: parts[part][0], partText: parts[part][1]
     };

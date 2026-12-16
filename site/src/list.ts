@@ -1,3 +1,4 @@
+import { itemNames } from "./items";
 import { putContact, sendConfirmation, unsubscribedContacts } from "./resend";
 import { DAY, Env, hmac, MINUTE, randomToken, safeEqual, setSetting } from "./util";
 
@@ -10,17 +11,24 @@ export interface Subscriber {
   sent_at: number | null;
   sends: number;
   synced_at: number | null;
+  /** Pre-ordered item ids, comma-separated. */
+  items: string | null;
 }
 
-const byId = (env: Env, id: string) => env.DB.prepare("SELECT * FROM subscribers WHERE id = ?").bind(id).first<Subscriber>();
+export const SELECT = "SELECT s.*, (SELECT group_concat(item) FROM preorders WHERE subscriber_id = s.id) AS items FROM subscribers s";
 
-/** Adds an address, or restarts one that unsubscribed. Returns it if it's waiting for a confirmation. */
-export async function subscribe(env: Env, email: string): Promise<Subscriber | null> {
+const byId = (env: Env, id: string) => env.DB.prepare(`${SELECT} WHERE s.id = ?`).bind(id).first<Subscriber>();
+
+/** Adds an address and its pre-order, or restarts one that unsubscribed. Returns it if it's waiting for a confirmation. */
+export async function subscribe(env: Env, email: string, item: string | null): Promise<Subscriber | null> {
   await env.DB.prepare(
     `INSERT INTO subscribers (id, email, created_at) VALUES (?, ?, ?)
      ON CONFLICT (email) DO UPDATE SET status = 'pending', synced_at = NULL WHERE status = 'unsubscribed'`,
   ).bind(randomToken(), email, Date.now()).run();
-  return env.DB.prepare("SELECT * FROM subscribers WHERE email = ? AND status = 'pending'").bind(email).first<Subscriber>();
+  if (item) {
+    await env.DB.prepare("INSERT OR IGNORE INTO preorders (subscriber_id, item, created_at) SELECT id, ?, ? FROM subscribers WHERE email = ?").bind(item, Date.now(), email).run();
+  }
+  return env.DB.prepare(`${SELECT} WHERE s.email = ? AND s.status = 'pending'`).bind(email).first<Subscriber>();
 }
 
 /** Emails the confirmation link, at most every 10 minutes and 3 times a day per address. */
@@ -34,7 +42,7 @@ export async function confirmByEmail(env: Env, s: Subscriber) {
   ).bind(now, now - DAY, s.id, now - 10 * MINUTE).run();
   if (!claim.meta.changes) return;
   try {
-    await sendConfirmation(env, s.email, `${env.PUBLIC_URL}/confirm?id=${s.id}&t=${await hmac(env, "confirm:" + s.id)}`);
+    await sendConfirmation(env, s.email, `${env.PUBLIC_URL}/confirm?id=${s.id}&t=${await hmac(env, "confirm:" + s.id)}`, itemNames(s.items));
   } catch (e) {
     // An address Resend rejects stays claimed. Anything else (key, limit, outage) is tried again.
     if ((e as { status?: number }).status !== 422) {
@@ -85,7 +93,7 @@ export async function maintain(env: Env) {
     const each = async <T>(rows: T[], job: (row: T) => Promise<unknown>) => {
       for (const row of rows) await job(row).catch((e) => (failed = e)); // one bad address doesn't hold up the rest
     };
-    const due = await env.DB.prepare("SELECT * FROM subscribers WHERE status = 'pending' AND sent_at IS NULL ORDER BY created_at LIMIT 10").all<Subscriber>();
+    const due = await env.DB.prepare(`${SELECT} WHERE s.status = 'pending' AND s.sent_at IS NULL ORDER BY s.created_at LIMIT 10`).all<Subscriber>();
     await each(due.results, (s) => confirmByEmail(env, s));
     const unsynced = await env.DB.prepare("SELECT id FROM subscribers WHERE status = 'confirmed' AND synced_at IS NULL ORDER BY confirmed_at LIMIT 8").all<{ id: string }>();
     await each(unsynced.results, (s) => syncContact(env, s.id));

@@ -1,5 +1,6 @@
 import files from "virtual:assets";
-import { confirm, confirmByEmail, findByLink, maintain, subscribe, Subscriber, syncContact, tracked } from "./list";
+import { ITEMS, itemNames } from "./items";
+import { confirm, confirmByEmail, findByLink, maintain, SELECT, subscribe, Subscriber, syncContact, tracked } from "./list";
 import { codePage, confirmPage, listPage, loginPage, message } from "./pages";
 import { sendCode } from "./resend";
 import { allow, cleanEmail, DAY, Env, getSetting, hmac, HOUR, isAdmin, MINUTE, randomCode, randomToken, safeEqual } from "./util";
@@ -24,21 +25,23 @@ function asset(req: Request, url: URL): Response {
   };
   // Cloudflare weakens the tag when it compresses.
   if (req.headers.get("if-none-match")?.replace(/^W\//, "") === etag) return new Response(null, { status: 304, headers });
-  return new Response(req.method === "HEAD" ? null : file.body, { headers });
+  return new Response(req.method === "HEAD" ? null : file.base64 ? Uint8Array.from(atob(file.body), (c) => c.charCodeAt(0)) : file.body, { headers });
 }
 
-async function signup(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+async function preorder(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   const wantsJson = req.headers.get("accept")?.includes("application/json");
   const reply = (status: number, title: string, text: string) =>
     wantsJson ? Response.json({ ok: status === 200, message: text }, { status }) : message(title, text, status);
   const form = await req.formData();
-  // Same words whether or not the address was on the list already.
-  const done = () => reply(200, "Almost there", "Almost there. We'll email you a link to confirm.");
+  // Same words whether or not the address is known already.
+  const done = () => reply(200, "Pre-order saved", "Pre-order saved. If your email is new to us, we'll send you a link to confirm it.");
   if (form.get("website")) return done(); // a hidden field only bots fill in
   const email = cleanEmail(form.get("email"));
   if (!email) return reply(400, "Check the address", "Enter a valid email address.");
+  const item = String(form.get("item") || "") || null;
+  if (item && !Object.hasOwn(ITEMS, item)) return reply(400, "Choose an item", "That item isn't available. Choose another.");
   if (!(await allow(env, "signup", ip(req), 10, HOUR))) return reply(429, "Too many tries", "Too many tries. Wait an hour and try again.");
-  const pending = await subscribe(env, email);
+  const pending = await subscribe(env, email, item);
   if (pending && env.RESEND_API_KEY) ctx.waitUntil(tracked(env, () => confirmByEmail(env, pending)));
   return done();
 }
@@ -88,24 +91,25 @@ async function signedIn(req: Request, env: Env): Promise<boolean> {
 }
 
 async function showList(env: Env): Promise<Response> {
-  const [rows, counts] = await Promise.all([
-    env.DB.prepare("SELECT * FROM subscribers ORDER BY created_at DESC LIMIT 500").all<Subscriber>(),
+  const [rows, counts, items] = await Promise.all([
+    env.DB.prepare(`${SELECT} ORDER BY s.created_at DESC LIMIT 500`).all<Subscriber>(),
     env.DB.prepare("SELECT status, COUNT(*) AS n FROM subscribers GROUP BY status").all<{ status: string; n: number }>(),
+    env.DB.prepare("SELECT item, COUNT(*) AS n FROM preorders p JOIN subscribers s ON s.id = p.subscriber_id WHERE s.status = 'confirmed' GROUP BY item").all<{ item: string; n: number }>(),
   ]);
   const error = await getSetting(env, "resend_error");
   const note = !env.RESEND_API_KEY ? "Resend isn't connected, so no emails are going out. Signups are being kept."
     : error ? `The last request to Resend failed. It's retried every 15 minutes. ${error}` : null;
-  return listPage(rows.results, Object.fromEntries(counts.results.map((c) => [c.status, c.n])), note);
+  return listPage(rows.results, Object.fromEntries(counts.results.map((c) => [c.status, c.n])), Object.fromEntries(items.results.map((c) => [c.item, c.n])), note);
 }
 
 async function csv(env: Env): Promise<Response> {
-  const { results } = await env.DB.prepare("SELECT * FROM subscribers ORDER BY created_at").all<Subscriber>();
+  const { results } = await env.DB.prepare(`${SELECT} ORDER BY s.created_at`).all<Subscriber>();
   const iso = (t: number | null) => (t ? new Date(t).toISOString() : "");
   // A leading ' stops spreadsheets from running an address as a formula.
   const cell = (s: string) => `"${(/^[=+\-@]/.test(s) ? "'" + s : s).replace(/"/g, '""')}"`;
-  const lines = results.map((s) => [cell(s.email), s.status, iso(s.created_at), iso(s.confirmed_at)].join(","));
-  return new Response(["email,status,signed_up,confirmed", ...lines].join("\r\n") + "\r\n", {
-    headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": 'attachment; filename="tinybot-subscribers.csv"', "cache-control": "no-store" },
+  const lines = results.map((s) => [cell(s.email), cell(itemNames(s.items)), s.status, iso(s.created_at), iso(s.confirmed_at)].join(","));
+  return new Response(["email,preordered,status,signed_up,confirmed", ...lines].join("\r\n") + "\r\n", {
+    headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": 'attachment; filename="tinybot-preorders.csv"', "cache-control": "no-store" },
   });
 }
 
@@ -115,14 +119,14 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
     // Browsers send Origin with every POST; refuse forms on other sites.
     const origin = req.headers.get("origin");
     if (origin !== new URL(env.PUBLIC_URL).origin && origin !== url.origin) return message("Request refused", "That form came from another site.", 403);
-    if (path === "/api/subscribe") return signup(req, env, ctx);
+    if (path === "/api/preorder") return preorder(req, env, ctx);
     if (path === "/confirm") {
       const form = await req.formData();
       const s = await findByLink(env, String(form.get("id") ?? ""), String(form.get("t") ?? ""));
       if (!s) return message("This link doesn't work", "Sign up again on the home page to get a new one.", 400);
       await confirm(env, s.id);
       if (env.RESEND_API_KEY) ctx.waitUntil(tracked(env, () => syncContact(env, s.id)));
-      return message("You're on the list", "We'll email you when there's tinybot news.");
+      return message(s.items ? "Your pre-order is in" : "You're on the list", s.items ? `${itemNames(s.items)}. We'll email you when it's ready.` : "We'll email you when there's tinybot news.");
     }
     if (path === "/admin/login") return startLogin(req, env, ctx);
     if (path === "/admin/code") return finishLogin(req, env);
@@ -138,7 +142,7 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
     // Only shows a button: mail scanners open links, and that mustn't confirm anyone.
     const id = url.searchParams.get("id") ?? "", t = url.searchParams.get("t") ?? "";
     const s = await findByLink(env, id, t);
-    return s ? confirmPage(s.email, id, t) : message("This link doesn't work", "Sign up again on the home page to get a new one.", 400);
+    return s ? confirmPage(s.email, itemNames(s.items), id, t) : message("This link doesn't work", "Sign up again on the home page to get a new one.", 400);
   }
   if (path === "/admin") return (await signedIn(req, env)) ? showList(env) : loginPage();
   if (path === "/admin/subscribers.csv") return (await signedIn(req, env)) ? csv(env) : redirect("/admin");
