@@ -67,6 +67,8 @@ final class RobotModelViewController: PanelViewController, HalfOpeningPage, UIDo
     private let sidebarSwipe = UIPanGestureRecognizer()
     private var backSwipe: UIScreenEdgePanGestureRecognizer?
     private var headerTop: NSLayoutConstraint?
+    private var backPill: UIView?
+    private var titleLeading: NSLayoutConstraint?
     /// While the editor is open half-way on iPhone: how much of it is below the screen, and 0 at full screen to 1 at half.
     private var pageHidden: CGFloat = 0
     private var pageProgress: CGFloat = 0
@@ -368,6 +370,8 @@ final class RobotModelViewController: PanelViewController, HalfOpeningPage, UIDo
             backPill.centerYAnchor.constraint(equalTo: headerGuide.centerYAnchor)
         ])
         let titleLeading = titlePill.leadingAnchor.constraint(equalTo: backPill.trailingAnchor, constant: 8)
+        self.backPill = backPill
+        self.titleLeading = titleLeading
         #endif
         self.headerTop = headerTop
         NSLayoutConstraint.activate([
@@ -739,6 +743,11 @@ final class RobotModelViewController: PanelViewController, HalfOpeningPage, UIDo
         if !pageWidth.isActive { pageWidth.isActive = true }
     }
 
+    override func accessibilityPerformEscape() -> Bool {
+        closeTapped()
+        return true
+    }
+
     var pageHandleHeight: CGFloat { topOverlay.frame.maxY }
 
     /// Half open, the editor only shows the model and its title; the tools fade in as it is dragged up.
@@ -753,10 +762,12 @@ final class RobotModelViewController: PanelViewController, HalfOpeningPage, UIDo
         }
         // Leave room for the grabber.
         headerTop?.constant = 4 + 12 * progress
-        let close = actionButtons[#selector(closeTapped)], title = progress > 0.5 ? "Close" : "Back"
-        if close?.accessibilityLabel != title {
-            close?.accessibilityLabel = title
-            close?.configuration?.image = UIImage(systemName: progress > 0.5 ? "xmark" : "chevron.backward")
+        // Half open, dragging down or tapping above closes it, so the back button goes and the title takes its place.
+        if let backPill {
+            backPill.alpha = max(0, 1 - progress * 2)
+            backPill.isUserInteractionEnabled = progress == 0
+            backPill.accessibilityElementsHidden = progress > 0
+            titleLeading?.constant = 8 - progress * (backPill.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize).width + 8)
         }
         layoutSheet()
     }
