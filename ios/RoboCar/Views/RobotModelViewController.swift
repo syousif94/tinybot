@@ -150,6 +150,14 @@ final class RobotModelViewController: PanelViewController, UIDocumentPickerDeleg
     private var importError: String?
     private var sidebarWide: [NSLayoutConstraint] = []
     private var sidebarNarrow: [NSLayoutConstraint] = []
+    /// On wide screens the header and tab bar stop short of the inspector, or of the button that shows it again.
+    private var besideSidebar: [NSLayoutConstraint] = []
+    private var besideShowButton: [NSLayoutConstraint] = []
+    /// The keyboard guide can rest above the bottom edge with no keyboard up, so it's only followed while one shows.
+    private var bottomAtEdge: [NSLayoutConstraint] = []
+    private var bottomAtKeyboard: [NSLayoutConstraint] = []
+    private var sidebarBottomAtEdge: [NSLayoutConstraint] = []
+    private var sidebarBottomAtKeyboard: [NSLayoutConstraint] = []
     private struct TreeNode {
         let id: String
         let name: String
@@ -599,7 +607,6 @@ final class RobotModelViewController: PanelViewController, UIDocumentPickerDeleg
         inspectorScroll.contentInsetAdjustmentBehavior = .never
         NSLayoutConstraint.activate([
             viewportHost.topAnchor.constraint(equalTo: view.topAnchor),
-            viewportHost.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor),
             viewportHost.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             viewportHost.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             topOverlay.topAnchor.constraint(equalTo: view.topAnchor),
@@ -617,10 +624,8 @@ final class RobotModelViewController: PanelViewController, UIDocumentPickerDeleg
             tabBottom,
             tabBar.bottomAnchor.constraint(lessThanOrEqualTo: safe.bottomAnchor, constant: -4),
             tabBar.bottomAnchor.constraint(lessThanOrEqualTo: view.keyboardLayoutGuide.topAnchor, constant: -8),
-            tabBar.centerXAnchor.constraint(equalTo: safe.centerXAnchor),
             tabBar.widthAnchor.constraint(lessThanOrEqualTo: safe.widthAnchor, constant: -24),
             tabFit,
-            sidebarGlass.bottomAnchor.constraint(equalTo: tabBar.topAnchor, constant: -8),
             breadcrumbBar.bottomAnchor.constraint(equalTo: tabBar.topAnchor, constant: -10),
             jointBarGlass.bottomAnchor.constraint(equalTo: tabBar.topAnchor, constant: -10)
         ])
@@ -629,12 +634,17 @@ final class RobotModelViewController: PanelViewController, UIDocumentPickerDeleg
         showSidebarAboveJoint = showSidebarGlass.bottomAnchor.constraint(equalTo: jointBarGlass.topAnchor, constant: -10)
         showSidebarAboveCrumb = showSidebarGlass.bottomAnchor.constraint(equalTo: breadcrumbBar.topAnchor, constant: -10)
         NSLayoutConstraint.activate([
-            showBottom,
-            showSidebarGlass.bottomAnchor.constraint(lessThanOrEqualTo: tabBar.topAnchor, constant: -10),
             showSidebarGlass.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -12)
         ])
+        // Wide screens: the inspector runs the full height, with the tab bar at the leading edge beside it.
+        let sidebarTop = sidebarGlass.topAnchor.constraint(equalTo: safe.topAnchor, constant: 4)
+        sidebarTop.priority = .defaultHigh
         sidebarWide = [
-            sidebarGlass.topAnchor.constraint(equalTo: topOverlay.bottomAnchor, constant: 4),
+            sidebarTop,
+            sidebarGlass.topAnchor.constraint(greaterThanOrEqualTo: safe.topAnchor, constant: 4),
+            sidebarGlass.topAnchor.constraint(greaterThanOrEqualTo: view.topAnchor, constant: 12),
+            tabBar.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 12),
+            showSidebarGlass.centerYAnchor.constraint(equalTo: tabBar.centerYAnchor),
             sidebarGlass.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -12),
             sidebarGlass.widthAnchor.constraint(equalToConstant: 320)
         ]
@@ -642,9 +652,23 @@ final class RobotModelViewController: PanelViewController, UIDocumentPickerDeleg
         sidebarNarrow = [
             sidebarGlass.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 8),
             sidebarGlass.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -8),
-            sheetHeight!
+            sheetHeight!,
+            sidebarGlass.bottomAnchor.constraint(equalTo: tabBar.topAnchor, constant: -8),
+            tabBar.centerXAnchor.constraint(equalTo: safe.centerXAnchor),
+            showBottom,
+            showSidebarGlass.bottomAnchor.constraint(lessThanOrEqualTo: tabBar.topAnchor, constant: -10)
         ]
-        NSLayoutConstraint.activate(sidebarWide)
+        besideSidebar = [
+            tabBar.trailingAnchor.constraint(lessThanOrEqualTo: sidebarGlass.leadingAnchor, constant: -12),
+            titlePill.trailingAnchor.constraint(lessThanOrEqualTo: sidebarGlass.leadingAnchor, constant: -12)
+        ]
+        besideShowButton = [tabBar.trailingAnchor.constraint(lessThanOrEqualTo: showSidebarGlass.leadingAnchor, constant: -12)]
+        let keyboardTop = view.keyboardLayoutGuide.topAnchor
+        bottomAtEdge = [viewportHost.bottomAnchor.constraint(equalTo: view.bottomAnchor)]
+        bottomAtKeyboard = [viewportHost.bottomAnchor.constraint(equalTo: keyboardTop)]
+        sidebarBottomAtEdge = [sidebarGlass.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -12)]
+        sidebarBottomAtKeyboard = [sidebarGlass.bottomAnchor.constraint(equalTo: keyboardTop, constant: -8)]
+        updateLayoutConstraints()
         #if !targetEnvironment(macCatalyst)
         // Swiping in from the leading edge goes back, ahead of orbiting the model.
         backSwipe = PanelPresentation.addEdgeSwipeBack(to: self)
@@ -666,9 +690,21 @@ final class RobotModelViewController: PanelViewController, UIDocumentPickerDeleg
         super.viewDidLayoutSubviews()
         let wide = view.bounds.width >= 700 || view.bounds.width > view.bounds.height
         isSheet = !wide
-        NSLayoutConstraint.deactivate(wide ? sidebarNarrow : sidebarWide)
-        NSLayoutConstraint.activate(wide ? sidebarWide : sidebarNarrow)
+        updateLayoutConstraints()
         layoutSheet()
+    }
+
+    private func updateLayoutConstraints() {
+        let keyboardUp = view.keyboardLayoutGuide.layoutFrame.height > view.safeAreaInsets.bottom + 1
+        let sets = [(bottomAtEdge, !keyboardUp), (bottomAtKeyboard, keyboardUp),
+                    (sidebarBottomAtEdge, !isSheet && !keyboardUp), (sidebarBottomAtKeyboard, !isSheet && keyboardUp),
+                    (sidebarWide, !isSheet), (sidebarNarrow, isSheet),
+                    (besideSidebar, !isSheet && sidebarVisible), (besideShowButton, !isSheet && !sidebarVisible),
+                    ([showSidebarAboveJoint].compactMap { $0 }, isSheet && !sidebarVisible && !jointBarGlass.isHidden),
+                    ([showSidebarAboveCrumb].compactMap { $0 }, isSheet && !sidebarVisible && !breadcrumbBar.isHidden)]
+        // Deactivate first so the two layouts never conflict.
+        for (constraints, active) in sets where !active { NSLayoutConstraint.deactivate(constraints) }
+        for (constraints, active) in sets where active { NSLayoutConstraint.activate(constraints) }
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -904,6 +940,7 @@ final class RobotModelViewController: PanelViewController, UIDocumentPickerDeleg
         configuration.imagePadding = 4
         configuration.baseForegroundColor = .secondaryLabel
         configuration.contentInsets = .zero
+        configuration.titleLineBreakMode = .byTruncatingTail
         configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
             var attributes = incoming
             attributes.font = .systemFont(ofSize: 13)
@@ -1327,7 +1364,6 @@ final class RobotModelViewController: PanelViewController, UIDocumentPickerDeleg
         width.priority = .defaultHigh
         NSLayoutConstraint.activate([
             jointBarGlass.centerXAnchor.constraint(equalTo: viewportHost.centerXAnchor),
-            jointBarGlass.bottomAnchor.constraint(equalTo: viewportHost.safeAreaLayoutGuide.bottomAnchor, constant: -16),
             jointBarGlass.widthAnchor.constraint(lessThanOrEqualTo: viewportHost.widthAnchor, constant: -24),
             width
         ])
@@ -1520,8 +1556,7 @@ final class RobotModelViewController: PanelViewController, UIDocumentPickerDeleg
         viewportHost.bringSubviewToFront(viewportModeLabel)
         viewportHost.bringSubviewToFront(jointBarGlass)
         viewportHost.bringSubviewToFront(errorBanner)
-        showSidebarAboveJoint?.isActive = !sidebarVisible && !jointBarGlass.isHidden
-        showSidebarAboveCrumb?.isActive = !sidebarVisible && !breadcrumbBar.isHidden
+        updateLayoutConstraints()
         selectionLabel.text = group.map { "\(selected.count) of \($0.parts.count)" } ?? "\(selected.count)"
         let excluded = document.collisionExcludedPartIDs ?? []
         let selectedExcludedCount = selected.intersection(excluded).count
@@ -3699,12 +3734,17 @@ final class RobotModelViewController: PanelViewController, UIDocumentPickerDeleg
                 editor.view.layoutIfNeeded()
                 precondition(editor.actionButtons[#selector(importTapped)]?.isDescendant(of: editor.tabBar) == true
                              && editor.actionButtons[#selector(shareModel)]?.isDescendant(of: editor.tabBar) == true, "Every tool lives in the tab bar")
-                precondition(editor.sidebarGlass.frame.maxY <= editor.tabBar.frame.minY - 7, "The inspector sits above the tab bar")
+                if editor.isSheet {
+                    precondition(editor.sidebarGlass.frame.maxY <= editor.tabBar.frame.minY - 7, "The inspector sits above the tab bar")
+                } else {
+                    precondition(!editor.sidebarGlass.frame.intersects(editor.tabBar.frame) && editor.sidebarGlass.frame.maxY >= editor.tabBar.frame.maxY
+                                 && editor.sidebarGlass.frame.minY < editor.headerBar.frame.maxY, "The inspector runs the full height beside the tab bar")
+                }
                 let shownInsets = editor.viewport.framingInsets
                 editor.hideSidebarTapped()
                 editor.view.layoutIfNeeded()
-                precondition(!editor.sidebarVisible && !editor.showSidebarGlass.isHidden && editor.showSidebarGlass.frame.maxY <= editor.tabBar.frame.minY,
-                             "The inspector button floats above the tab bar while hidden")
+                precondition(!editor.sidebarVisible && !editor.showSidebarGlass.isHidden && !editor.showSidebarGlass.frame.intersects(editor.tabBar.frame),
+                             "The inspector button floats clear of the tab bar while hidden")
                 precondition(editor.viewport.framingInsets != shownInsets, "The model recentres when the inspector hides")
                 editor.showSidebarTapped()
                 editor.view.layoutIfNeeded()

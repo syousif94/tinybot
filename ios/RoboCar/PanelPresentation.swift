@@ -487,8 +487,29 @@ final class PushTransition: NSObject, UIViewControllerTransitioningDelegate {
 }
 
 private final class PushPresentationController: UIPresentationController {
+    private var pageSize: (width: NSLayoutConstraint, height: NSLayoutConstraint)?
+
     // Keep the presenter in the window so it is there to slide back to.
     override var shouldRemovePresentersView: Bool { false }
+
+    /// Gives the page an explicit size. Autoresizing settles on the wrong one when the screen rotates or folds mid-slide,
+    /// and edge constraints don't hold either, since UIKit doesn't always tie the container itself to the window.
+    override func containerViewWillLayoutSubviews() {
+        super.containerViewWillLayoutSubviews()
+        guard let containerView, let page = presentedView, page.superview === containerView else { return }
+        let size = containerView.bounds.size
+        if let pageSize {
+            pageSize.width.constant = size.width
+            pageSize.height.constant = size.height
+            return
+        }
+        let width = page.widthAnchor.constraint(equalToConstant: size.width)
+        let height = page.heightAnchor.constraint(equalToConstant: size.height)
+        pageSize = (width, height)
+        page.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([page.topAnchor.constraint(equalTo: containerView.topAnchor),
+                                     page.leftAnchor.constraint(equalTo: containerView.leftAnchor), width, height])
+    }
 }
 
 private final class PushAnimator: NSObject, UIViewControllerAnimatedTransitioning {
@@ -512,6 +533,7 @@ private final class PushAnimator: NSObject, UIViewControllerAnimatedTransitionin
         if presenting {
             container.addSubview(page)
             page.frame = transitionContext.finalFrame(for: controller)
+            container.layoutIfNeeded()
         }
         page.layer.shadowColor = UIColor.black.cgColor
         page.layer.shadowOpacity = 0.3
@@ -519,6 +541,7 @@ private final class PushAnimator: NSObject, UIViewControllerAnimatedTransitionin
         let dim = UIView(frame: container.bounds)
         dim.backgroundColor = UIColor.black.withAlphaComponent(0.25)
         dim.isUserInteractionEnabled = false
+        dim.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         container.insertSubview(dim, belowSubview: page)
         let away = CGAffineTransform(translationX: width * direction, y: 0)
         let behind = CGAffineTransform(translationX: -width * 0.3 * direction, y: 0)
