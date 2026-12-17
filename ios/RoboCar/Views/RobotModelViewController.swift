@@ -102,6 +102,7 @@ final class RobotModelViewController: PanelViewController, HalfOpeningPage, UIDo
     private var sheetDragStart: CGFloat?
     private var refreshAfterSheetDrag = false
     private var sheetHeight: NSLayoutConstraint?
+    private var sheetSides: (left: NSLayoutConstraint, right: NSLayoutConstraint)?
     private let sheetGrabber = UIButton(type: .system)
     private let sheetPan = UIPanGestureRecognizer()
     private var isSheet = false
@@ -260,7 +261,10 @@ final class RobotModelViewController: PanelViewController, HalfOpeningPage, UIDo
             icon.preferredSymbolConfiguration = UIImage.SymbolConfiguration(pointSize: 11)
             name.lineBreakMode = .byTruncatingMiddle
             count.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
-            accessoryView = count
+            // Not an accessory view, which keeps to the safe area even where the list doesn't.
+            count.translatesAutoresizingMaskIntoConstraints = false
+            count.setContentCompressionResistancePriority(.required, for: .horizontal)
+            contentView.addSubview(count)
             let stack = UIStackView(arrangedSubviews: [disclosure, icon, name])
             stack.spacing = 6
             stack.alignment = .center
@@ -269,7 +273,9 @@ final class RobotModelViewController: PanelViewController, HalfOpeningPage, UIDo
             leading = stack.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 4)
             NSLayoutConstraint.activate([
                 leading,
-                stack.trailingAnchor.constraint(lessThanOrEqualTo: contentView.trailingAnchor, constant: -4),
+                stack.trailingAnchor.constraint(lessThanOrEqualTo: count.leadingAnchor, constant: -8),
+                count.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -12),
+                count.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
                 stack.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
                 disclosure.widthAnchor.constraint(equalToConstant: 16),
                 disclosure.heightAnchor.constraint(equalToConstant: 22),
@@ -595,6 +601,13 @@ final class RobotModelViewController: PanelViewController, HalfOpeningPage, UIDo
         sidebarGlass.cornerConfiguration = .corners(radius: .fixed(26))
         sidebarGlass.clipsToBounds = true
         sidebar.translatesAutoresizingMaskIntoConstraints = false
+        // The glass itself keeps clear of the camera and clock, so its contents fill it.
+        func ignoreSafeArea(_ view: UIView) {
+            view.insetsLayoutMarginsFromSafeArea = false
+            view.subviews.forEach(ignoreSafeArea)
+        }
+        ignoreSafeArea(sidebar)
+        table.insetsContentViewsToSafeArea = false
         sidebarGlass.contentView.addSubview(sidebar)
         NSLayoutConstraint.activate([
             sidebar.topAnchor.constraint(equalTo: sidebarGlass.contentView.topAnchor, constant: 4),
@@ -649,7 +662,6 @@ final class RobotModelViewController: PanelViewController, HalfOpeningPage, UIDo
             tabBottom,
             tabBar.bottomAnchor.constraint(lessThanOrEqualTo: safe.bottomAnchor, constant: -4),
             tabBar.bottomAnchor.constraint(lessThanOrEqualTo: view.keyboardLayoutGuide.topAnchor, constant: -8),
-            tabBar.widthAnchor.constraint(lessThanOrEqualTo: safe.widthAnchor, constant: -24),
             tabFit,
             breadcrumbBar.bottomAnchor.constraint(equalTo: tabBar.topAnchor, constant: -10),
             jointBarGlass.bottomAnchor.constraint(equalTo: tabBar.topAnchor, constant: -10)
@@ -658,9 +670,6 @@ final class RobotModelViewController: PanelViewController, HalfOpeningPage, UIDo
         showBottom.priority = UILayoutPriority(500)
         showSidebarAboveJoint = showSidebarGlass.bottomAnchor.constraint(equalTo: jointBarGlass.topAnchor, constant: -10)
         showSidebarAboveCrumb = showSidebarGlass.bottomAnchor.constraint(equalTo: breadcrumbBar.topAnchor, constant: -10)
-        NSLayoutConstraint.activate([
-            showSidebarGlass.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -12)
-        ])
         // Wide screens: the inspector runs the full height, with the tab bar at the leading edge beside it.
         let sidebarTop = sidebarGlass.topAnchor.constraint(equalTo: safe.topAnchor, constant: 4)
         sidebarTop.priority = .defaultHigh
@@ -669,17 +678,24 @@ final class RobotModelViewController: PanelViewController, HalfOpeningPage, UIDo
             sidebarGlass.topAnchor.constraint(greaterThanOrEqualTo: safe.topAnchor, constant: 4),
             sidebarGlass.topAnchor.constraint(greaterThanOrEqualTo: view.topAnchor, constant: 12),
             tabBar.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 12),
+            tabBar.widthAnchor.constraint(lessThanOrEqualTo: safe.widthAnchor, constant: -24),
+            showSidebarGlass.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -12),
             showSidebarGlass.centerYAnchor.constraint(equalTo: tabBar.centerYAnchor),
             sidebarGlass.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -12),
             sidebarGlass.widthAnchor.constraint(equalToConstant: 320)
         ]
         sheetHeight = sidebarGlass.heightAnchor.constraint(equalToConstant: 360)
+        // Narrow screens: both run edge to edge. A side safe area only guards the camera and clock at the top, which the sheet avoids itself.
+        let sheetSides = (left: sidebarGlass.leftAnchor.constraint(equalTo: view.leftAnchor, constant: 8),
+                          right: sidebarGlass.rightAnchor.constraint(equalTo: view.rightAnchor, constant: -8))
+        self.sheetSides = sheetSides
         sidebarNarrow = [
-            sidebarGlass.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 8),
-            sidebarGlass.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -8),
+            sheetSides.left, sheetSides.right,
+            tabBar.widthAnchor.constraint(lessThanOrEqualTo: view.widthAnchor, constant: -24),
+            showSidebarGlass.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -12),
             sheetHeight!,
             sidebarGlass.bottomAnchor.constraint(equalTo: tabBar.topAnchor, constant: -8),
-            tabBar.centerXAnchor.constraint(equalTo: safe.centerXAnchor),
+            tabBar.centerXAnchor.constraint(equalTo: view.centerXAnchor),
             showBottom,
             showSidebarGlass.bottomAnchor.constraint(lessThanOrEqualTo: tabBar.topAnchor, constant: -10)
         ]
@@ -1352,6 +1368,14 @@ final class RobotModelViewController: PanelViewController, HalfOpeningPage, UIDo
 
     /// Fades the inspector's content as the sheet collapses.
     private func updateSheetOverlap() {
+        if isSheet, let sheetSides, let sheetHeight {
+            // The camera and clock column reaches about a third of the way down; narrow the sheet as it rises beside it.
+            let top = tabBar.frame.minY - 8 - sheetHeight.constant
+            let beside = min(max((view.bounds.height * 0.34 - top) / 60, 0), 1)
+            let left = 8 + view.safeAreaInsets.left * beside, right = -8 - view.safeAreaInsets.right * beside
+            if abs(sheetSides.left.constant - left) > 0.5 { sheetSides.left.constant = left }
+            if abs(sheetSides.right.constant - right) > 0.5 { sheetSides.right.constant = right }
+        }
         // Only the pinned rows fit while collapsed, so nothing should peek out below them.
         inspectorScroll.alpha = isSheet ? min(max(((sheetHeight?.constant ?? 0) - sheetHeight(for: .collapsed)) / 60, 0), 1) : 1
     }
@@ -3540,7 +3564,7 @@ final class RobotModelViewController: PanelViewController, HalfOpeningPage, UIDo
                 let scrollOffset = editor.table.contentOffset
                 let visiblePaths = editor.table.indexPathsForVisibleRows!
                 let visibleCells = visiblePaths.map { editor.table.cellForRow(at: $0)! }
-                let visibleAccessories = visibleCells.map { $0.accessoryView! }
+                let visibleCounts = visibleCells.map { ($0 as! TreeCell).count }
                 let rowIDs = editor.treeRows.map { $0.node.id }
                 for _ in 0..<20 {
                     editor.motorUpdate()
@@ -3549,7 +3573,7 @@ final class RobotModelViewController: PanelViewController, HalfOpeningPage, UIDo
                     precondition(editor.treeRows.map { $0.node.id } == rowIDs)
                     for (index, path) in visiblePaths.enumerated() {
                         precondition(editor.table.cellForRow(at: path) === visibleCells[index])
-                        precondition(editor.table.cellForRow(at: path)?.accessoryView === visibleAccessories[index])
+                        precondition((editor.table.cellForRow(at: path) as? TreeCell)?.count === visibleCounts[index])
                     }
                 }
                 editor.document = savedDocument
