@@ -140,7 +140,7 @@ class Component extends DCLogic {
     var back = 0.42, fx = cam.f[0], fz = cam.f[2], fl = Math.hypot(fx, fz); fx /= fl; fz /= fl;
     var c = [S.px + fx * back, 0, S.pz + fz * back], z = (c[0] - cam.eye[0]) * cam.f[0] + (0.4 - cam.eye[1]) * cam.f[1] + (c[2] - cam.eye[2]) * cam.f[2], px = cam.H / (2 * z * cam.th); // screen px per metre there
     var wide = cam.W >= 900, hw = wide ? Math.min(0.66, cam.W * 0.36 / px) : cam.W * 0.47 / px, y0 = 0.02, y1 = 1.4, lo = 0.4, n2, q2, k = Math.min(2, window.devicePixelRatio || 1) * px, W = Math.round(hw * 2 * k), H;
-    for (n2 = 0; n2 < 12; n2++) { var md = (lo + y1) / 2; q2 = cam.project([c[0], md, c[2]]); if (q2 && q2[1] < (wide ? 128 : 144)) y1 = md; else lo = md; } H = Math.round((y1 - y0) * k); // starts under the tip
+    for (n2 = 0; n2 < 12; n2++) { var md = (lo + y1) / 2; q2 = cam.project([c[0], md, c[2]]); if (q2 && q2[1] < 78) y1 = md; else lo = md; } H = Math.round((y1 - y0) * k); // starts under the logo
     var flip = cam.r[0] * Math.cos(S.heading) - cam.r[2] * Math.sin(S.heading) < 0, ink = ui.dark > 0.5 ? '245,245,247' : '29,29,31'; // seen from behind, left and right swap
     var seen = this.seen || (this.seen = {}), key = [W, H, flip, ink], cells = TB_JOINTS.map(function (j) { var v = tbJointGet(S.vals, j), q = seen[j.id] || (seen[j.id] = { v: v, t: 0 }); if (Math.abs(q.v - v) > 0.25) { q.v = v; q.t = now; } var hot = now - q.t < 500, n = Math.round(v), tx = (n < 0 ? '\u2212' : '') + Math.abs(n) + (j.unit === 'mm' ? ' mm' : '\u00B0'); key.push(tx, hot); return { j: j, tx: tx, hot: hot }; });
     var cv = this.figCv || (this.figCv = document.createElement('canvas')), fresh = (key = key.join()) !== this.figKey;
@@ -229,7 +229,6 @@ class Component extends DCLogic {
     // The pill arrives halfway to the second section.
     var pose = q('#pose'), pill = q('[data-tb-pill]'), down = !!pose && pose.getBoundingClientRect().top < (pose.offsetTop - q('#top').offsetTop) / 2;
     if (pill && down !== this.down) { this.down = down; root.classList.toggle('tb-scrolled', down); pill.inert = !down; if (!down && (this.state || {}).copen) this.setState({ copen: false }); }
-    var tip = q('[data-tb-tip]'); if (tip) tip.style.opacity = tbSm(ui.u1, 0.7, 1) * (1 - tbSm(ui.ux, 0, 0.3));
     this.still = this.props.motion === false || (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
     var rr = root.getBoundingClientRect(), s = rr.height - ih > 120 ? Math.max(0, -rr.top) / vh : 0, mode = (this.state || {}).mode || 'auto', t = this.still ? 2 : (now - this.t0) / 1000;
     ui.u1 = tbSm(s, 0.1, 0.8); ui.ux = tbSm(s, 1.4, 2.0); ui.uxo = tbSm(s, 2.6, 3.05); ui.ex = ui.ux * (1 - ui.uxo); ui.u2 = tbSm(s, 2.7, 3.4); ui.env = tbSm(s, 2.95, 3.5);
