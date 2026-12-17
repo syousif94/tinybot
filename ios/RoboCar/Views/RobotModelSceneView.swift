@@ -329,13 +329,9 @@ final class RobotModelSceneView: SCNView, UIGestureRecognizerDelegate, SCNSceneR
     func frameAll() {
         var lower = SIMD3<Float>(repeating: .greatestFiniteMagnitude)
         var upper = -lower
-        for part in parts {
-            for triangle in part.mesh.triangles {
-                for point in [triangle.first, triangle.second, triangle.third] {
-                    lower = simd_min(lower, point)
-                    upper = simd_max(upper, point)
-                }
-            }
+        for bounds in partBounds {
+            lower = simd_min(lower, bounds.lower)
+            upper = simd_max(upper, bounds.upper)
         }
         guard !parts.isEmpty else { return }
         modelCenter = (lower + upper) / 2
@@ -440,7 +436,11 @@ final class RobotModelSceneView: SCNView, UIGestureRecognizerDelegate, SCNSceneR
 
     /// Refits unless the user has since moved the camera.
     private func refitIfUntouched() {
-        if !parts.isEmpty, pointOfView === cameraNode, cameraNode.simdTransform == framedTransform { frameAll() }
+        // Any touch switches to the camera controller's own copy, so compare where the camera is, not which one it is.
+        guard !parts.isEmpty, let framedTransform, let pointOfView, let camera = pointOfView.camera, let framed = cameraNode.camera,
+              abs(camera.fieldOfView - framed.fieldOfView) < 0.01,
+              simd_almost_equal_elements(pointOfView.simdWorldTransform, framedTransform, max(radius, 1) * 1e-3) else { return }
+        frameAll()
     }
 
     override func layoutSubviews() {

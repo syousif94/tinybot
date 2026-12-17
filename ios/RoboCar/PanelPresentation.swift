@@ -91,7 +91,8 @@ enum PanelPresentation {
         #endif
     }
 
-    /// Full-screen pages that slide in from the trailing edge like a navigation push, keeping the presenter underneath.
+    /// Full-screen pages over their presenter. On iPhone a `HalfOpeningPage` first opens to the middle of the screen and drags up to full;
+    /// anything else slides in from the trailing edge like a navigation push.
     static func preparePush(_ controller: UIViewController) {
         #if !targetEnvironment(macCatalyst)
         controller.modalPresentationStyle = .custom
@@ -449,7 +450,7 @@ final class PushTransition: NSObject, UIViewControllerTransitioningDelegate {
     private var interaction: UIPercentDrivenInteractiveTransition?
 
     func presentationController(forPresented presented: UIViewController, presenting: UIViewController?, source: UIViewController) -> UIPresentationController? {
-        PushPresentationController(presentedViewController: presented, presenting: presenting)
+        PagePresentationController(presentedViewController: presented, presenting: presenting)
     }
 
     func animationController(forPresented presented: UIViewController, presenting: UIViewController, source: UIViewController) -> UIViewControllerAnimatedTransitioning? {
@@ -486,29 +487,165 @@ final class PushTransition: NSObject, UIViewControllerTransitioningDelegate {
     }
 }
 
-private final class PushPresentationController: UIPresentationController {
-    private var pageSize: (width: NSLayoutConstraint, height: NSLayoutConstraint)?
+/// A page that can rest with only its top half on screen. It is always laid out at full size and slid down, so it never resizes mid-drag.
+protocol HalfOpeningPage: UIViewController {
+    /// `hidden` is how much of the page is below the screen; `progress` runs from 0 at full screen to 1 at half.
+    func pageMoved(hidden: CGFloat, progress: CGFloat)
+    /// Height from the page's top that drags a full-screen page back down.
+    var pageHandleHeight: CGFloat { get }
+}
+
+private final class PagePresentationController: UIPresentationController, UIGestureRecognizerDelegate {
+    let dim = UIView()
+    private let grabber = UIButton(type: .system)
+    private let grabberBar = UIView()
+    private let pan = UIPanGestureRecognizer()
+    private let tap = UITapGestureRecognizer()
+    private var isHalf: Bool
+    private var offset: CGFloat = 0
+    private var dragStart: CGFloat?
+    private var leaving = false
+    /// Opens from the bottom edge rather than sliding in from the side.
+    let opensFromBottom: Bool
+    private var halfPage: HalfOpeningPage? { opensFromBottom ? presentedViewController as? HalfOpeningPage : nil }
+
+    override init(presentedViewController: UIViewController, presenting: UIViewController?) {
+        opensFromBottom = presentedViewController is HalfOpeningPage && UIDevice.current.userInterfaceIdiom == .phone
+        isHalf = opensFromBottom
+        super.init(presentedViewController: presentedViewController, presenting: presenting)
+    }
 
     // Keep the presenter in the window so it is there to slide back to.
     override var shouldRemovePresentersView: Bool { false }
 
-    /// Gives the page an explicit size. Autoresizing settles on the wrong one when the screen rotates or folds mid-slide,
-    /// and edge constraints don't hold either, since UIKit doesn't always tie the container itself to the window.
+    private var size: CGSize { containerView?.bounds.size ?? .zero }
+    /// Half of a phone on its side is too short to show anything, so there the page is always full.
+    private var halfOffset: CGFloat { size.height >= 500 ? (size.height * 0.5).rounded() : 0 }
+    private var restingOffset: CGFloat { isHalf ? halfOffset : 0 }
+
+    override var frameOfPresentedViewInContainerView: CGRect { CGRect(origin: CGPoint(x: 0, y: restingOffset), size: size) }
+
+    override func presentationTransitionWillBegin() {
+        guard let containerView, let page = presentedView else { return }
+        dim.frame = containerView.bounds
+        dim.backgroundColor = UIColor.black.withAlphaComponent(0.25)
+        dim.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(dimTapped)))
+        containerView.insertSubview(dim, at: 0)
+        page.accessibilityViewIsModal = true
+        guard halfPage != nil else { return }
+        page.layer.cornerCurve = .continuous
+        page.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
+        grabberBar.backgroundColor = UIColor.white.withAlphaComponent(0.35)
+        grabberBar.layer.cornerRadius = 2.5
+        grabberBar.isUserInteractionEnabled = false
+        grabber.addSubview(grabberBar)
+        grabber.accessibilityLabel = "Open Full Screen"
+        grabber.addAction(UIAction { [weak self] _ in self?.settle(half: false) }, for: .touchUpInside)
+        page.addSubview(grabber)
+        pan.maximumNumberOfTouches = 1
+        pan.addTarget(self, action: #selector(panned(_:)))
+        tap.addTarget(self, action: #selector(pageTapped))
+        for gesture in [pan, tap] {
+            gesture.delegate = self
+            page.addGestureRecognizer(gesture)
+        }
+    }
+
+    override func dismissalTransitionWillBegin() { leaving = true }
+
+    override func dismissalTransitionDidEnd(_ completed: Bool) {
+        leaving = false
+        if completed { dim.removeFromSuperview() } else { containerView?.setNeedsLayout() }
+    }
+
     override func containerViewWillLayoutSubviews() {
         super.containerViewWillLayoutSubviews()
-        guard let containerView, let page = presentedView, page.superview === containerView else { return }
-        let size = containerView.bounds.size
-        if let pageSize {
-            pageSize.width.constant = size.width
-            pageSize.height.constant = size.height
-            return
+        if dragStart == nil, !leaving { offset = restingOffset }
+        place()
+    }
+
+    /// Gives the page a fixed frame. With a flexible one its contents can decide its size, since UIKit doesn't always tie the container
+    /// to the window, and it settles wrong when the screen rotates or folds mid-slide. Uses the centre, as the slide sets a transform.
+    private func place() {
+        guard let page = presentedView, size.width > 0, size.height > 0 else { return }
+        dim.frame = CGRect(origin: .zero, size: size)
+        page.autoresizingMask = []
+        let bounds = CGRect(origin: .zero, size: size)
+        if page.bounds != bounds { page.bounds = bounds }
+        page.center = CGPoint(x: size.width / 2, y: size.height / 2 + offset)
+        guard let halfPage else { return }
+        let progress = halfOffset > 0 ? min(offset / halfOffset, 1) : 0
+        page.layer.cornerRadius = 30 * min(offset / 60, 1)
+        page.clipsToBounds = offset > 0
+        grabber.bounds = CGRect(x: 0, y: 0, width: 120, height: 22)
+        grabber.center = CGPoint(x: size.width / 2, y: 11)
+        grabberBar.frame = CGRect(x: 42, y: 7, width: 36, height: 5)
+        grabber.alpha = progress
+        grabber.isUserInteractionEnabled = progress == 1
+        for gesture in page.gestureRecognizers ?? [] where gesture is UIScreenEdgePanGestureRecognizer { gesture.isEnabled = offset == 0 }
+        halfPage.pageMoved(hidden: offset, progress: progress)
+    }
+
+    private func settle(half: Bool, velocity: CGFloat = 0) {
+        isHalf = half
+        let distance = max(abs(restingOffset - offset), 1)
+        UIView.animate(withDuration: 0.42, delay: 0, usingSpringWithDamping: 0.9, initialSpringVelocity: min(abs(velocity) / distance, 8),
+                       options: [.allowUserInteraction, .beginFromCurrentState]) {
+            self.offset = self.restingOffset
+            self.place()
+            self.presentedView?.layoutIfNeeded()
         }
-        let width = page.widthAnchor.constraint(equalToConstant: size.width)
-        let height = page.heightAnchor.constraint(equalToConstant: size.height)
-        pageSize = (width, height)
-        page.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([page.topAnchor.constraint(equalTo: containerView.topAnchor),
-                                     page.leftAnchor.constraint(equalTo: containerView.leftAnchor), width, height])
+        UIAccessibility.post(notification: .layoutChanged, argument: nil)
+    }
+
+    @objc private func dimTapped() { PanelPresentation.close(presentedViewController) }
+    @objc private func pageTapped() { settle(half: false) }
+
+    @objc private func panned(_ gesture: UIPanGestureRecognizer) {
+        switch gesture.state {
+        case .began: dragStart = offset
+        case .changed:
+            guard let dragStart else { return }
+            offset = min(max(dragStart + gesture.translation(in: containerView).y, 0), size.height)
+            UIView.performWithoutAnimation {
+                place()
+                presentedView?.layoutIfNeeded()
+            }
+        case .ended, .cancelled, .failed:
+            guard dragStart != nil else { return }
+            dragStart = nil
+            let velocity = gesture.state == .ended ? gesture.velocity(in: containerView).y : 0
+            let target = offset + velocity * 0.15
+            if target > halfOffset + (size.height - halfOffset) * 0.4 {
+                PanelPresentation.close(presentedViewController)
+            } else {
+                settle(half: target > halfOffset / 2, velocity: velocity)
+            }
+        default: break
+        }
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        guard let page = presentedView, let halfPage, halfOffset > 0, !leaving else { return false }
+        if offset == 0 { return gestureRecognizer === pan && touch.location(in: page).y < halfPage.pageHandleHeight }
+        guard gestureRecognizer === tap else { return true }
+        var view = touch.view
+        while let item = view, item !== page {
+            if item is UIControl { return false }
+            view = item.superview
+        }
+        return true
+    }
+
+    /// Up and down moves the page; sideways still orbits the model.
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard gestureRecognizer === pan else { return true }
+        let velocity = pan.velocity(in: containerView)
+        return abs(velocity.y) > abs(velocity.x) && (offset > 0 || velocity.y > 0)
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+        other !== pan && other !== tap && other.view !== presentedView
     }
 }
 
@@ -526,40 +663,46 @@ private final class PushAnimator: NSObject, UIViewControllerAnimatedTransitionin
         }
         let container = transitionContext.containerView
         let page = controller.view!
-        let under = transitionContext.view(forKey: presenting ? .from : .to)
+        let presentation = controller.presentationController as? PagePresentationController
+        let dim = presentation?.dim
+        // A swipe from the leading edge always slides the page back toward the trailing one.
+        let vertical = presentation?.opensFromBottom == true && !transitionContext.isInteractive
+        let under = vertical ? nil : transitionContext.view(forKey: presenting ? .from : .to)
             ?? transitionContext.viewController(forKey: presenting ? .from : .to)?.view
         let width = container.bounds.width
         let direction: CGFloat = container.effectiveUserInterfaceLayoutDirection == .rightToLeft ? -1 : 1
         if presenting {
             container.addSubview(page)
             page.frame = transitionContext.finalFrame(for: controller)
+            container.setNeedsLayout()
             container.layoutIfNeeded()
         }
-        page.layer.shadowColor = UIColor.black.cgColor
-        page.layer.shadowOpacity = 0.3
-        page.layer.shadowRadius = 12
-        let dim = UIView(frame: container.bounds)
-        dim.backgroundColor = UIColor.black.withAlphaComponent(0.25)
-        dim.isUserInteractionEnabled = false
-        dim.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        container.insertSubview(dim, belowSubview: page)
-        let away = CGAffineTransform(translationX: width * direction, y: 0)
+        if !vertical {
+            page.layer.shadowColor = UIColor.black.cgColor
+            page.layer.shadowOpacity = 0.3
+            page.layer.shadowRadius = 12
+        }
+        let away = vertical ? CGAffineTransform(translationX: 0, y: container.bounds.height - page.center.y + page.bounds.height / 2)
+            : CGAffineTransform(translationX: width * direction, y: 0)
         let behind = CGAffineTransform(translationX: -width * 0.3 * direction, y: 0)
         page.transform = presenting ? away : .identity
         under?.transform = presenting ? .identity : behind
-        dim.alpha = presenting ? 0 : 1
+        dim?.alpha = presenting ? 0 : 1
         let animations = {
             page.transform = self.presenting ? .identity : away
             under?.transform = self.presenting ? behind : .identity
-            dim.alpha = self.presenting ? 1 : 0
+            dim?.alpha = self.presenting ? 1 : 0
         }
         let finish = {
             let cancelled = transitionContext.transitionWasCancelled
             page.transform = .identity
             under?.transform = .identity
             page.layer.shadowOpacity = 0
-            dim.removeFromSuperview()
+            dim?.alpha = 1
+            // Out of the way until UIKit removes it, so it can't flash back.
+            page.isHidden = !self.presenting && !cancelled
             transitionContext.completeTransition(!cancelled)
+            page.isHidden = false
         }
         if transitionContext.isInteractive {
             UIView.animate(withDuration: transitionDuration(using: transitionContext), delay: 0, options: [.curveLinear], animations: animations) { _ in finish() }
