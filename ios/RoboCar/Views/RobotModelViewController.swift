@@ -29,10 +29,18 @@ final class RobotModelViewController: PanelViewController, UIDocumentPickerDeleg
     private let headerBar = PassthroughView()
     private let headerTitle = UILabel()
     private let headerSubtitle = UILabel()
+    /// Every tool in one scrolling glass bar along the bottom, like a tab bar.
     private let toolsStack = UIStackView()
-    private let toolsSlot = UIView()
     private let toolsScroll = UIScrollView()
-    private var toolsCompact: Bool?
+    private let tabBar = UIVisualEffectView(effect: UIGlassEffect(style: .regular))
+    /// Shows the inspector again; floats above the tab bar while the inspector is hidden.
+    private let showSidebarGlass = UIVisualEffectView(effect: UIGlassEffect(style: .regular))
+    private var showSidebarAboveJoint: NSLayoutConstraint?
+    private var showSidebarAboveCrumb: NSLayoutConstraint?
+    private let sidebarSwipe = UIPanGestureRecognizer()
+    private var backSwipe: UIScreenEdgePanGestureRecognizer?
+    /// True while the inspector slides away, so refreshes don't hide it mid-animation.
+    private var sidebarHiding = false
     private var historyTools = UIStackView()
     private var sidebarTools = UIStackView()
     private let sidebar = UIStackView()
@@ -238,7 +246,7 @@ final class RobotModelViewController: PanelViewController, UIDocumentPickerDeleg
     init(motors: RobotRigMotorController) {
         self.motors = motors
         super.init(nibName: nil, bundle: nil)
-        modalPresentationStyle = .fullScreen
+        PanelPresentation.preparePush(self)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -302,53 +310,37 @@ final class RobotModelViewController: PanelViewController, UIDocumentPickerDeleg
         toolsScroll.showsHorizontalScrollIndicator = false
         toolsScroll.alwaysBounceHorizontal = false
         toolsScroll.backgroundColor = .clear
-        toolsScroll.heightAnchor.constraint(equalToConstant: 60).isActive = true
         headerBar.backgroundColor = .clear
         let titlePill = glass(titleStack, insets: NSDirectionalEdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
-        // Outside the scrolling tools so the inspector can always be shown or hidden.
-        let inspectorPill = glass(iconButton("sidebar.right", "Toggle Inspector", #selector(rigInspectorToggled)),
-                                  insets: NSDirectionalEdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4))
-        for item in [titlePill, toolsSlot, inspectorPill] as [UIView] {
-            item.translatesAutoresizingMaskIntoConstraints = false
-            headerBar.addSubview(item)
-        }
+        titlePill.translatesAutoresizingMaskIntoConstraints = false
+        headerBar.addSubview(titlePill)
         let headerGuide = UILayoutGuide()
         headerBar.addLayoutGuide(headerGuide)
         #if targetEnvironment(macCatalyst)
-        // Clear the traffic lights; iPad-idiom Catalyst scales content to 77%, so the points needed are larger.
-        let titleInset: CGFloat = traitCollection.userInterfaceIdiom == .mac ? 84 : 112
+        // The window's own close button closes the editor. Clear the traffic lights; iPad-idiom Catalyst scales content to 77%, so the points needed are larger.
+        let titleLeading = titlePill.leadingAnchor.constraint(equalTo: headerGuide.leadingAnchor, constant: traitCollection.userInterfaceIdiom == .mac ? 84 : 112)
         let headerTop = headerGuide.topAnchor.constraint(equalTo: headerBar.topAnchor, constant: 6)
-        let inspectorTrailing = inspectorPill.trailingAnchor.constraint(equalTo: headerGuide.trailingAnchor, constant: -12)
         #else
-        let titleInset: CGFloat = 12
         let headerTop = headerGuide.topAnchor.constraint(equalTo: headerBar.safeAreaLayoutGuide.topAnchor, constant: 4)
-        let closeButton = iconButton("xmark", "Close", #selector(closeTapped))
-        let closePill = glass(closeButton, insets: NSDirectionalEdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4))
-        closePill.translatesAutoresizingMaskIntoConstraints = false
-        headerBar.addSubview(closePill)
+        let backButton = iconButton("chevron.backward", "Back", #selector(closeTapped))
+        let backPill = glass(backButton, insets: NSDirectionalEdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4))
+        backPill.translatesAutoresizingMaskIntoConstraints = false
+        headerBar.addSubview(backPill)
         NSLayoutConstraint.activate([
-            closePill.trailingAnchor.constraint(equalTo: headerGuide.trailingAnchor, constant: -12),
-            closePill.centerYAnchor.constraint(equalTo: headerGuide.centerYAnchor)
+            backPill.leadingAnchor.constraint(equalTo: headerGuide.leadingAnchor, constant: 12),
+            backPill.centerYAnchor.constraint(equalTo: headerGuide.centerYAnchor)
         ])
-        let inspectorTrailing = inspectorPill.trailingAnchor.constraint(equalTo: closePill.leadingAnchor, constant: -8)
+        let titleLeading = titlePill.leadingAnchor.constraint(equalTo: backPill.trailingAnchor, constant: 8)
         #endif
-        let emptyTools = toolsSlot.widthAnchor.constraint(equalToConstant: 0)
-        emptyTools.priority = UILayoutPriority(1)
         NSLayoutConstraint.activate([
             headerTop,
             headerGuide.bottomAnchor.constraint(equalTo: headerBar.bottomAnchor),
             headerGuide.leadingAnchor.constraint(equalTo: headerBar.safeAreaLayoutGuide.leadingAnchor),
             headerGuide.trailingAnchor.constraint(equalTo: headerBar.safeAreaLayoutGuide.trailingAnchor),
             headerGuide.heightAnchor.constraint(equalToConstant: 52),
-            titlePill.leadingAnchor.constraint(equalTo: headerGuide.leadingAnchor, constant: titleInset),
-            titlePill.centerYAnchor.constraint(equalTo: headerGuide.centerYAnchor),
-            inspectorTrailing,
-            inspectorPill.centerYAnchor.constraint(equalTo: headerGuide.centerYAnchor),
-            toolsSlot.leadingAnchor.constraint(greaterThanOrEqualTo: titlePill.trailingAnchor, constant: 8),
-            toolsSlot.trailingAnchor.constraint(equalTo: inspectorPill.leadingAnchor, constant: -8),
-            emptyTools,
-            toolsSlot.topAnchor.constraint(equalTo: headerGuide.topAnchor),
-            toolsSlot.bottomAnchor.constraint(equalTo: headerGuide.bottomAnchor)
+            titleLeading,
+            titlePill.trailingAnchor.constraint(lessThanOrEqualTo: headerGuide.trailingAnchor, constant: -12),
+            titlePill.centerYAnchor.constraint(equalTo: headerGuide.centerYAnchor)
         ])
         viewportHost.addSubview(viewport)
         attachViewport()
@@ -555,7 +547,8 @@ final class RobotModelViewController: PanelViewController, UIDocumentPickerDeleg
             inspector.trailingAnchor.constraint(equalTo: inspectorScroll.contentLayoutGuide.trailingAnchor),
             inspector.widthAnchor.constraint(equalTo: inspectorScroll.frameLayoutGuide.widthAnchor)
         ])
-        for item in [groupButton, UIView(), iconButton("ellipsis.circle", "Group Settings", #selector(groupSettings))] { groupRow.addArrangedSubview(item) }
+        for item in [groupButton, UIView(), iconButton("ellipsis.circle", "Group Settings", #selector(groupSettings)),
+                     iconButton("sidebar.right", "Hide Inspector", #selector(hideSidebarTapped))] { groupRow.addArrangedSubview(item) }
         groupRow.alignment = .center
         groupRow.spacing = 8
         groupRow.isLayoutMarginsRelativeArrangement = true
@@ -592,13 +585,13 @@ final class RobotModelViewController: PanelViewController, UIDocumentPickerDeleg
             breadcrumbLabel.leadingAnchor.constraint(equalTo: breadcrumbBar.contentView.leadingAnchor, constant: 16),
             breadcrumbLabel.trailingAnchor.constraint(equalTo: breadcrumbBar.contentView.trailingAnchor, constant: -16),
             breadcrumbBar.centerXAnchor.constraint(equalTo: viewportHost.centerXAnchor),
-            breadcrumbBar.bottomAnchor.constraint(equalTo: viewportHost.safeAreaLayoutGuide.bottomAnchor, constant: -16),
             breadcrumbBar.widthAnchor.constraint(lessThanOrEqualTo: viewportHost.widthAnchor, constant: -32)
         ])
         // The 3D view runs edge to edge under floating glass controls.
-        for item in [headerBar, toolsScroll] { topOverlay.addArrangedSubview(item) }
+        topOverlay.addArrangedSubview(headerBar)
         topOverlay.axis = .vertical
-        for item in [viewportHost, sidebarGlass, topOverlay] as [UIView] {
+        setupTabBar()
+        for item in [viewportHost, sidebarGlass, topOverlay, showSidebarGlass, tabBar] as [UIView] {
             item.translatesAutoresizingMaskIntoConstraints = false
             view.addSubview(item)
         }
@@ -614,9 +607,32 @@ final class RobotModelViewController: PanelViewController, UIDocumentPickerDeleg
             topOverlay.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             viewportModeLabel.topAnchor.constraint(equalTo: topOverlay.bottomAnchor, constant: 8)
         ])
-        let sidebarBottom = sidebarGlass.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor, constant: -12)
-        sidebarBottom.isActive = true
         let safe = view.safeAreaLayoutGuide
+        // A floating tab bar: on the safe area like the system's, and lifted above the keyboard.
+        let tabBottom = tabBar.bottomAnchor.constraint(equalTo: safe.bottomAnchor, constant: -4)
+        tabBottom.priority = .defaultHigh
+        let tabFit = tabBar.widthAnchor.constraint(equalTo: toolsStack.widthAnchor, constant: 12)
+        tabFit.priority = .defaultHigh
+        NSLayoutConstraint.activate([
+            tabBottom,
+            tabBar.bottomAnchor.constraint(lessThanOrEqualTo: safe.bottomAnchor, constant: -4),
+            tabBar.bottomAnchor.constraint(lessThanOrEqualTo: view.keyboardLayoutGuide.topAnchor, constant: -8),
+            tabBar.centerXAnchor.constraint(equalTo: safe.centerXAnchor),
+            tabBar.widthAnchor.constraint(lessThanOrEqualTo: safe.widthAnchor, constant: -24),
+            tabFit,
+            sidebarGlass.bottomAnchor.constraint(equalTo: tabBar.topAnchor, constant: -8),
+            breadcrumbBar.bottomAnchor.constraint(equalTo: tabBar.topAnchor, constant: -10),
+            jointBarGlass.bottomAnchor.constraint(equalTo: tabBar.topAnchor, constant: -10)
+        ])
+        let showBottom = showSidebarGlass.bottomAnchor.constraint(equalTo: tabBar.topAnchor, constant: -10)
+        showBottom.priority = UILayoutPriority(500)
+        showSidebarAboveJoint = showSidebarGlass.bottomAnchor.constraint(equalTo: jointBarGlass.topAnchor, constant: -10)
+        showSidebarAboveCrumb = showSidebarGlass.bottomAnchor.constraint(equalTo: breadcrumbBar.topAnchor, constant: -10)
+        NSLayoutConstraint.activate([
+            showBottom,
+            showSidebarGlass.bottomAnchor.constraint(lessThanOrEqualTo: tabBar.topAnchor, constant: -10),
+            showSidebarGlass.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -12)
+        ])
         sidebarWide = [
             sidebarGlass.topAnchor.constraint(equalTo: topOverlay.bottomAnchor, constant: 4),
             sidebarGlass.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -12),
@@ -629,8 +645,11 @@ final class RobotModelViewController: PanelViewController, UIDocumentPickerDeleg
             sheetHeight!
         ]
         NSLayoutConstraint.activate(sidebarWide)
-        layoutTools()
-        placeTools(compact: traitCollection.userInterfaceIdiom == .phone)
+        #if !targetEnvironment(macCatalyst)
+        // Swiping in from the leading edge goes back, ahead of orbiting the model.
+        backSwipe = PanelPresentation.addEdgeSwipeBack(to: self)
+        deferViewportGesturesToBackSwipe()
+        #endif
         motors.onChange = { [weak self] in self?.motorUpdate() }
         NotificationCenter.default.addObserver(self, selector: #selector(libraryChanged), name: .robotModelLibraryChanged, object: nil)
         do { try RobotModelStorage.library.migrate() }
@@ -646,14 +665,6 @@ final class RobotModelViewController: PanelViewController, UIDocumentPickerDeleg
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         let wide = view.bounds.width >= 700 || view.bounds.width > view.bounds.height
-        // Move the tool groups to their own scrolling row when they don't fit between the title and the trailing buttons.
-        let toolsWidth = toolsStack.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize).width
-        #if targetEnvironment(macCatalyst)
-        let reserved: CGFloat = 112 + 180 + 80
-        #else
-        let reserved: CGFloat = 12 + 180 + 124
-        #endif
-        placeTools(compact: toolsWidth > view.safeAreaLayoutGuide.layoutFrame.width - reserved)
         isSheet = !wide
         NSLayoutConstraint.deactivate(wide ? sidebarNarrow : sidebarWide)
         NSLayoutConstraint.activate(wide ? sidebarWide : sidebarNarrow)
@@ -761,7 +772,18 @@ final class RobotModelViewController: PanelViewController, UIDocumentPickerDeleg
             configuration.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 9, bottom: 6, trailing: 9)
             configuration.titleTextAttributesTransformer = Self.smallFont
         }
+        configuration.background.cornerRadius = 16
         result.configuration = configuration
+        // Show the press, since the tab bar's glass is shared by every tool.
+        result.configurationUpdateHandler = { button in
+            let pressed = button.isHighlighted && button.isEnabled
+            guard var updated = button.configuration else { return }
+            updated.background.backgroundColor = pressed ? UIColor.white.withAlphaComponent(0.18) : .clear
+            if updated.background.backgroundColor != button.configuration?.background.backgroundColor { button.configuration = updated }
+            UIView.animate(withDuration: pressed ? 0.08 : 0.25, delay: 0, options: [.allowUserInteraction, .beginFromCurrentState]) {
+                button.transform = pressed ? CGAffineTransform(scaleX: 0.92, y: 0.92) : .identity
+            }
+        }
         result.tag = Self.iconButtonTag
         result.accessibilityLabel = title
         result.toolTip = title
@@ -788,42 +810,53 @@ final class RobotModelViewController: PanelViewController, UIDocumentPickerDeleg
         return container
     }
 
-    private func layoutTools() {
-        toolsStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        let groups: [[Selector]] = [[#selector(importTapped), #selector(libraryTapped)], [#selector(undoTapped), #selector(redoTapped)],
-                                    [#selector(resetPose), #selector(frameTapped), #selector(isolateTapped)],
-                                    [#selector(toggleMirror), #selector(shareModel)]]
-        for selectors in groups {
-            let group = UIStackView(arrangedSubviews: selectors.compactMap { actionButtons[$0] })
-            group.heightAnchor.constraint(equalToConstant: 44).isActive = true
-            toolsStack.addArrangedSubview(glass(group, insets: NSDirectionalEdgeInsets(top: 2, leading: 6, bottom: 2, trailing: 6)))
+    private func setupTabBar() {
+        for action in [#selector(importTapped), #selector(libraryTapped), #selector(undoTapped), #selector(redoTapped), #selector(resetPose),
+                       #selector(frameTapped), #selector(isolateTapped), #selector(toggleMirror), #selector(shareModel)] {
+            guard let button = actionButtons[action] else { continue }
+            button.widthAnchor.constraint(greaterThanOrEqualToConstant: 54).isActive = true
+            toolsStack.addArrangedSubview(button)
         }
-    }
-
-    private func placeTools(compact: Bool) {
-        guard toolsCompact != compact else { return }
-        toolsCompact = compact
-        toolsStack.removeFromSuperview()
-        if compact {
-            toolsScroll.addSubview(toolsStack)
-            NSLayoutConstraint.activate([
-                toolsStack.leadingAnchor.constraint(equalTo: toolsScroll.contentLayoutGuide.leadingAnchor, constant: 12),
-                toolsStack.trailingAnchor.constraint(equalTo: toolsScroll.contentLayoutGuide.trailingAnchor, constant: -12),
-                toolsStack.topAnchor.constraint(equalTo: toolsScroll.contentLayoutGuide.topAnchor),
-                toolsStack.bottomAnchor.constraint(equalTo: toolsScroll.contentLayoutGuide.bottomAnchor),
-                toolsStack.heightAnchor.constraint(equalTo: toolsScroll.frameLayoutGuide.heightAnchor)
-            ])
-        } else {
-            toolsSlot.addSubview(toolsStack)
-            NSLayoutConstraint.activate([
-                toolsStack.leadingAnchor.constraint(equalTo: toolsSlot.leadingAnchor),
-                toolsStack.trailingAnchor.constraint(equalTo: toolsSlot.trailingAnchor),
-                toolsStack.centerYAnchor.constraint(equalTo: toolsSlot.centerYAnchor)
-            ])
-        }
-        toolsScroll.isHidden = !compact
-        // Moving the tools during a layout pass can leave the title without its size constraints.
-        for label in [headerTitle, headerSubtitle] { label.invalidateIntrinsicContentSize() }
+        toolsStack.spacing = 0
+        toolsStack.alignment = .fill
+        toolsStack.translatesAutoresizingMaskIntoConstraints = false
+        toolsScroll.showsHorizontalScrollIndicator = false
+        toolsScroll.alwaysBounceHorizontal = false
+        toolsScroll.backgroundColor = .clear
+        toolsScroll.delaysContentTouches = false
+        toolsScroll.translatesAutoresizingMaskIntoConstraints = false
+        toolsScroll.addSubview(toolsStack)
+        tabBar.cornerConfiguration = .capsule()
+        tabBar.clipsToBounds = true
+        let host = tabBar.contentView
+        host.addSubview(toolsScroll)
+        NSLayoutConstraint.activate([
+            toolsScroll.topAnchor.constraint(equalTo: host.topAnchor),
+            toolsScroll.bottomAnchor.constraint(equalTo: host.bottomAnchor),
+            toolsScroll.leadingAnchor.constraint(equalTo: host.leadingAnchor, constant: 6),
+            toolsScroll.trailingAnchor.constraint(equalTo: host.trailingAnchor, constant: -6),
+            toolsStack.leadingAnchor.constraint(equalTo: toolsScroll.contentLayoutGuide.leadingAnchor),
+            toolsStack.trailingAnchor.constraint(equalTo: toolsScroll.contentLayoutGuide.trailingAnchor),
+            toolsStack.topAnchor.constraint(equalTo: toolsScroll.contentLayoutGuide.topAnchor, constant: 4),
+            toolsStack.bottomAnchor.constraint(equalTo: toolsScroll.contentLayoutGuide.bottomAnchor, constant: -4),
+            toolsStack.heightAnchor.constraint(equalTo: toolsScroll.frameLayoutGuide.heightAnchor, constant: -8),
+            tabBar.heightAnchor.constraint(equalToConstant: 60)
+        ])
+        let show = iconButton("sidebar.right", "Show Inspector", #selector(showSidebarTapped))
+        show.translatesAutoresizingMaskIntoConstraints = false
+        let effect = UIGlassEffect(style: .regular)
+        effect.isInteractive = true
+        showSidebarGlass.effect = effect
+        showSidebarGlass.cornerConfiguration = .capsule()
+        showSidebarGlass.contentView.addSubview(show)
+        NSLayoutConstraint.activate([
+            show.topAnchor.constraint(equalTo: showSidebarGlass.contentView.topAnchor, constant: 4),
+            show.bottomAnchor.constraint(equalTo: showSidebarGlass.contentView.bottomAnchor, constant: -4),
+            show.leadingAnchor.constraint(equalTo: showSidebarGlass.contentView.leadingAnchor, constant: 4),
+            show.trailingAnchor.constraint(equalTo: showSidebarGlass.contentView.trailingAnchor, constant: -4),
+            show.heightAnchor.constraint(equalToConstant: 40),
+            show.widthAnchor.constraint(equalToConstant: 40)
+        ])
     }
 
     /// Full-width list action like a Settings row: leading symbol and tinted title, so labels never clip beside other buttons.
@@ -1019,6 +1052,74 @@ final class RobotModelViewController: PanelViewController, UIDocumentPickerDeleg
         view.setNeedsLayout()
     }
 
+    @objc private func showSidebarTapped() { setSidebarVisible(true) }
+    @objc private func hideSidebarTapped() { setSidebarVisible(false) }
+
+    /// Where the inspector goes when hidden: off the trailing edge beside the model, or down behind the tab bar as a sheet.
+    private var sidebarAwayTransform: CGAffineTransform {
+        let frame = sidebarGlass.frame
+        if isSheet { return CGAffineTransform(translationX: 0, y: max(view.bounds.maxY - frame.minY, 0)) }
+        let rtl = view.effectiveUserInterfaceLayoutDirection == .rightToLeft
+        return CGAffineTransform(translationX: rtl ? -(frame.maxX + 20) : view.bounds.maxX - frame.minX + 20, y: 0)
+    }
+
+    private func setSidebarVisible(_ visible: Bool, velocity: CGFloat = 0) {
+        guard visible != sidebarVisible || sidebarHiding else { return }
+        let animated = view.window != nil && UIView.areAnimationsEnabled
+        if visible {
+            let start = sidebarGlass.isHidden ? nil : sidebarGlass.transform
+            sidebarHiding = false
+            sidebarVisible = true
+            if sheetDetent == .collapsed { sheetDetent = .medium }
+            sidebarGlass.transform = .identity
+            refresh()
+            view.setNeedsLayout()
+            view.layoutIfNeeded()
+            sidebarGlass.transform = start ?? (animated ? sidebarAwayTransform : .identity)
+        } else {
+            sidebarVisible = false
+            sidebarHiding = animated
+            refresh()
+            view.setNeedsLayout()
+        }
+        guard animated else {
+            sidebarGlass.transform = .identity
+            sidebarGlass.isHidden = !visible
+            view.layoutIfNeeded()
+            return
+        }
+        UIView.animate(withDuration: 0.42, delay: 0, usingSpringWithDamping: visible ? 0.86 : 1, initialSpringVelocity: velocity,
+                       options: [.allowUserInteraction, .beginFromCurrentState]) {
+            self.sidebarGlass.transform = visible ? .identity : self.sidebarAwayTransform
+            self.view.layoutIfNeeded()
+        } completion: { _ in
+            guard !visible, self.sidebarHiding, !self.sidebarVisible else { return }
+            self.sidebarHiding = false
+            self.sidebarGlass.isHidden = true
+            self.sidebarGlass.transform = .identity
+        }
+    }
+
+    /// Drags the inspector off its trailing edge on wide screens.
+    @objc private func sidebarSwiped(_ gesture: UIPanGestureRecognizer) {
+        let rtl = view.effectiveUserInterfaceLayoutDirection == .rightToLeft
+        let sign: CGFloat = rtl ? -1 : 1
+        let offset = max(0, sign * gesture.translation(in: view).x)
+        switch gesture.state {
+        case .changed:
+            sidebarGlass.transform = CGAffineTransform(translationX: sign * offset, y: 0)
+        case .ended, .cancelled, .failed:
+            let speed = sign * gesture.velocity(in: view).x
+            if gesture.state == .ended && (offset > 100 || speed > 500) && speed > -100 {
+                setSidebarVisible(false, velocity: min(max(speed, 0) / max(sidebarGlass.frame.width, 1), 8))
+            } else {
+                UIView.animate(withDuration: 0.35, delay: 0, usingSpringWithDamping: 0.85, initialSpringVelocity: 0,
+                               options: [.allowUserInteraction, .beginFromCurrentState]) { self.sidebarGlass.transform = .identity }
+            }
+        default: break
+        }
+    }
+
     // MARK: - Inspector sheet (narrow screens)
 
     private func setupSheet() {
@@ -1043,12 +1144,15 @@ final class RobotModelViewController: PanelViewController, UIDocumentPickerDeleg
         sheetPan.addTarget(self, action: #selector(sheetPanned(_:)))
         sheetPan.delegate = self
         sidebarGlass.addGestureRecognizer(sheetPan)
+        sidebarSwipe.addTarget(self, action: #selector(sidebarSwiped(_:)))
+        sidebarSwipe.delegate = self
+        sidebarGlass.addGestureRecognizer(sidebarSwipe)
         inspectorScroll.panGestureRecognizer.require(toFail: sheetPan)
     }
 
-    /// Room between the header and the bottom edge (or keyboard).
+    /// Room between the header and the tab bar.
     private var sheetFullHeight: CGFloat {
-        max(0, view.keyboardLayoutGuide.layoutFrame.minY - 12 - headerBar.frame.maxY - 4)
+        max(0, tabBar.frame.minY - 8 - headerBar.frame.maxY - 4)
     }
 
     private func sheetHeight(for detent: SheetDetent) -> CGFloat {
@@ -1056,7 +1160,7 @@ final class RobotModelViewController: PanelViewController, UIDocumentPickerDeleg
             : jointBar.systemLayoutSizeFitting(CGSize(width: max(sidebar.bounds.width, 200), height: 0),
                                                withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel).height
         // Keep the collapsed row clear of the home indicator.
-        let collapsed = 4 + 18 + 46 + joint + max(6, view.safeAreaInsets.bottom - 12)
+        let collapsed = 4 + 18 + 46 + joint + 6
         let height: CGFloat = switch detent {
         case .collapsed: collapsed
         case .medium: max(collapsed, min(420, view.bounds.height * 0.5))
@@ -1083,18 +1187,26 @@ final class RobotModelViewController: PanelViewController, UIDocumentPickerDeleg
             guard let start = sheetDragStart else { return }
             let wanted = start - gesture.translation(in: view).y
             let limited = min(max(wanted, range.lowerBound), range.upperBound)
-            // Resist past the ends instead of stopping dead.
-            sheetHeight?.constant = limited + (wanted - limited) * 0.12
+            // Resist past the top; below the lowest height the sheet follows the finger down and away.
+            sheetHeight?.constant = wanted > limited ? limited + (wanted - limited) * 0.12 : limited
+            sidebarGlass.transform = CGAffineTransform(translationX: 0, y: max(0, range.lowerBound - wanted))
             updateSheetOverlap()
         case .ended, .cancelled, .failed:
             guard sheetDragStart != nil else { return }
             sheetDragStart = nil
             let height = sheetHeight?.constant ?? 0
             let speed = -gesture.velocity(in: view).y
-            let projected = height + speed * 0.18
-            let target = SheetDetent.allCases.min { abs(sheetHeight(for: $0) - projected) < abs(sheetHeight(for: $1) - projected) } ?? .medium
-            let distance = abs(sheetHeight(for: target) - height)
-            setSheetDetent(target, velocity: distance > 1 ? min(abs(speed) / distance, 8) : 0)
+            let dropped = sidebarGlass.transform.ty
+            let projected = height - dropped + speed * 0.18
+            if gesture.state == .ended, dropped > 0 || height <= range.lowerBound + 1, projected < range.lowerBound - 50 {
+                setSidebarVisible(false, velocity: min(abs(speed) / max(sidebarGlass.frame.height, 1), 8))
+            } else {
+                let target = SheetDetent.allCases.min { abs(sheetHeight(for: $0) - projected) < abs(sheetHeight(for: $1) - projected) } ?? .medium
+                let distance = abs(sheetHeight(for: target) - height)
+                setSheetDetent(target, velocity: distance > 1 ? min(abs(speed) / distance, 8) : 0)
+                UIView.animate(withDuration: 0.35, delay: 0, usingSpringWithDamping: 0.88, initialSpringVelocity: 0,
+                               options: [.allowUserInteraction, .beginFromCurrentState]) { self.sidebarGlass.transform = .identity }
+            }
             if refreshAfterSheetDrag {
                 refreshAfterSheetDrag = false
                 DispatchQueue.main.async { [weak self] in self?.refresh() }
@@ -1104,6 +1216,18 @@ final class RobotModelViewController: PanelViewController, UIDocumentPickerDeleg
     }
 
     func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        if gestureRecognizer === sidebarSwipe {
+            guard !isSheet, sidebarVisible, !sidebarHiding else { return false }
+            let velocity = sidebarSwipe.velocity(in: view)
+            let outward = view.effectiveUserInterfaceLayoutDirection == .rightToLeft ? -velocity.x : velocity.x
+            guard outward > 0, abs(velocity.x) > abs(velocity.y) * 1.5 else { return false }
+            var touched = sidebarGlass.hitTest(sidebarSwipe.location(in: sidebarGlass), with: nil)
+            while let item = touched, item !== sidebarGlass {
+                if item is UISlider || item is UITextField { return false }
+                touched = item.superview
+            }
+            return true
+        }
         guard gestureRecognizer === sheetPan else { return true }
         guard isSheet else { return false }
         let velocity = sheetPan.velocity(in: view)
@@ -1122,27 +1246,28 @@ final class RobotModelViewController: PanelViewController, UIDocumentPickerDeleg
 
     private func layoutSheet() {
         sheetGrabber.isHidden = !isSheet
-        actionButtons[#selector(rigInspectorToggled)]?.configuration?.image = UIImage(systemName: isSheet ? "rectangle.bottomthird.inset.filled" : "sidebar.right")
+        let symbol = isSheet ? "rectangle.bottomthird.inset.filled" : "sidebar.right"
+        for action in [#selector(showSidebarTapped), #selector(hideSidebarTapped)] { actionButtons[action]?.configuration?.image = UIImage(systemName: symbol) }
         if sheetDragStart == nil {
             let height = sheetHeight(for: sheetDetent)
             if let sheetHeight, abs(sheetHeight.constant - height) > 0.5 { sheetHeight.constant = height }
             let sheetShown = isSheet && sidebarVisible
-            let floating = jointBarGlass.isHidden ? 0 : jointBarGlass.bounds.height + 16 + view.safeAreaInsets.bottom
-            let covered = sheetShown ? height + 12 : floating
-            errorBottom?.constant = -(max(covered, view.safeAreaInsets.bottom) + 8)
+            let bar = max(view.bounds.maxY - tabBar.frame.minY, 0)
+            let floating = jointBarGlass.isHidden ? 0 : jointBarGlass.bounds.height + 10
+            let covered = bar + (sheetShown ? height + 8 : floating)
+            errorBottom?.constant = -(covered + 8)
             // At full height the model is hidden anyway, so keep its framing for when the sheet comes back down.
             if !sheetShown || sheetDetent != .full {
-                viewport.framingInsets = isSheet ? UIEdgeInsets(top: topOverlay.frame.maxY, left: 0, bottom: covered, right: 0) : .zero
+                let side = !isSheet && sidebarVisible ? max(view.bounds.maxX - sidebarGlass.frame.minX, 0) : 0
+                let rtl = view.effectiveUserInterfaceLayoutDirection == .rightToLeft
+                viewport.framingInsets = UIEdgeInsets(top: topOverlay.frame.maxY, left: rtl ? side : 0, bottom: covered, right: rtl ? 0 : side)
             }
         }
         updateSheetOverlap()
     }
 
-    /// Fades the tools row out as the sheet slides over it, and the inspector's content as the sheet collapses.
+    /// Fades the inspector's content as the sheet collapses.
     private func updateSheetOverlap() {
-        let top = view.keyboardLayoutGuide.layoutFrame.minY - 12 - (sheetHeight?.constant ?? 0)
-        let row = toolsScroll.convert(toolsScroll.bounds, to: view)
-        toolsScroll.alpha = isSheet && sidebarVisible && row.height > 0 ? min(max((top - row.midY) / (row.height / 2), 0), 1) : 1
         // Only the pinned rows fit while collapsed, so nothing should peek out below them.
         inspectorScroll.alpha = isSheet ? min(max(((sheetHeight?.constant ?? 0) - sheetHeight(for: .collapsed)) / 60, 0), 1) : 1
     }
@@ -1261,7 +1386,13 @@ final class RobotModelViewController: PanelViewController, UIDocumentPickerDeleg
         }
     }
 
+    private func deferViewportGesturesToBackSwipe() {
+        guard let backSwipe else { return }
+        for gesture in viewport.gestureRecognizers ?? [] where gesture !== backSwipe { gesture.require(toFail: backSwipe) }
+    }
+
     private func attachViewport() {
+        deferViewportGesturesToBackSwipe()
         viewport.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
             viewport.topAnchor.constraint(equalTo: viewportHost.topAnchor), viewport.bottomAnchor.constraint(equalTo: viewportHost.bottomAnchor),
@@ -1299,13 +1430,13 @@ final class RobotModelViewController: PanelViewController, UIDocumentPickerDeleg
     }
 
     private func refresh() {
-        sidebarGlass.isHidden = !sidebarVisible
+        if !sidebarHiding { sidebarGlass.isHidden = !sidebarVisible }
+        showSidebarGlass.isHidden = sidebarVisible
         // A selected joint shows the joint bar there instead.
         breadcrumbBar.isHidden = sidebarVisible || activeGroup == nil || activeGroup?.axis != nil
         viewport.ikDragParts = activeGroup?.parts ?? []
         let targets = document.groups.filter { $0.ikHelper != nil }
         actionButtons[#selector(resetPose)]?.isEnabled = assetURL != nil && !importing
-        actionButtons[#selector(rigInspectorToggled)]?.configuration?.baseForegroundColor = sidebarVisible ? .tintColor : .label
         actionButtons[#selector(toggleMirror)]?.configuration?.baseForegroundColor = mirroring ? .systemGreen : .label
         actionButtons[#selector(toggleMirror)]?.configuration?.title = mirroring ? "Stop" : "Mirror"
         actionButtons[#selector(isolateTapped)]?.configuration?.image = UIImage(systemName: isolated ? "eye.fill" : "eye")
@@ -1389,6 +1520,8 @@ final class RobotModelViewController: PanelViewController, UIDocumentPickerDeleg
         viewportHost.bringSubviewToFront(viewportModeLabel)
         viewportHost.bringSubviewToFront(jointBarGlass)
         viewportHost.bringSubviewToFront(errorBanner)
+        showSidebarAboveJoint?.isActive = !sidebarVisible && !jointBarGlass.isHidden
+        showSidebarAboveCrumb?.isActive = !sidebarVisible && !breadcrumbBar.isHidden
         selectionLabel.text = group.map { "\(selected.count) of \($0.parts.count)" } ?? "\(selected.count)"
         let excluded = document.collisionExcludedPartIDs ?? []
         let selectedExcludedCount = selected.intersection(excluded).count
@@ -3564,7 +3697,18 @@ final class RobotModelViewController: PanelViewController, UIDocumentPickerDeleg
                              "Joint controls must stay visible with the inspector hidden")
                 editor.rigInspectorToggled()
                 editor.view.layoutIfNeeded()
-                precondition(editor.actionButtons[#selector(rigInspectorToggled)]?.isDescendant(of: editor.toolsStack) == false, "Inspector toggle must not scroll away")
+                precondition(editor.actionButtons[#selector(importTapped)]?.isDescendant(of: editor.tabBar) == true
+                             && editor.actionButtons[#selector(shareModel)]?.isDescendant(of: editor.tabBar) == true, "Every tool lives in the tab bar")
+                precondition(editor.sidebarGlass.frame.maxY <= editor.tabBar.frame.minY - 7, "The inspector sits above the tab bar")
+                let shownInsets = editor.viewport.framingInsets
+                editor.hideSidebarTapped()
+                editor.view.layoutIfNeeded()
+                precondition(!editor.sidebarVisible && !editor.showSidebarGlass.isHidden && editor.showSidebarGlass.frame.maxY <= editor.tabBar.frame.minY,
+                             "The inspector button floats above the tab bar while hidden")
+                precondition(editor.viewport.framingInsets != shownInsets, "The model recentres when the inspector hides")
+                editor.showSidebarTapped()
+                editor.view.layoutIfNeeded()
+                precondition(editor.sidebarVisible && !editor.sidebarGlass.isHidden && editor.showSidebarGlass.isHidden)
                 if editor.isSheet {
                     editor.setSheetDetent(.full)
                     editor.view.layoutIfNeeded()
@@ -3586,7 +3730,7 @@ final class RobotModelViewController: PanelViewController, UIDocumentPickerDeleg
                 editor.document = ikDocument
                 editor.selectGroup(savedGroupID)
                 precondition(editor.ikTarget != nil && commander.motion.isEmpty)
-                print("PASS: joint bar placement and reset, inspector sheet heights, pinned toggle and selected-only arrows")
+                print("PASS: joint bar placement and reset, inspector sheet heights, tab bar, inspector toggle, recentring and selected-only arrows")
                 editor.moveIK(SIMD3(10, 10, 10), state: .ended)
                 await awaitCollision()
                 precondition(editor.ikMessage!.contains("not reached") && commander.motion.isEmpty)

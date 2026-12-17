@@ -1104,7 +1104,7 @@ class ControlPanelViewController: PanelViewController {
     @objc private func showRobotModelTapped() {
         servoListView.setScreenActive(false)
         let editor = RobotModelViewController(motors: .local())
-        editor.modalPresentationStyle = .fullScreen
+        PanelPresentation.preparePush(editor)
         present(editor, animated: true)
     }
 

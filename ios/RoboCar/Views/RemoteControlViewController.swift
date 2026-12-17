@@ -1721,7 +1721,7 @@ private final class RemoteControlSettingsViewController: PanelViewController {
         motors.updateIDs(modelServoIDs)
         let editor = RobotModelViewController(motors: motors)
         robotModelEditor = editor
-        editor.modalPresentationStyle = .fullScreen
+        PanelPresentation.preparePush(editor)
         present(editor, animated: true)
     }
 

@@ -3,7 +3,7 @@ import SceneKit
 import GLTFKit2
 import CryptoKit
 
-final class RobotModelSceneView: SCNView, UIGestureRecognizerDelegate {
+final class RobotModelSceneView: SCNView, UIGestureRecognizerDelegate, SCNSceneRendererDelegate {
     struct Part {
         let id: String
         let name: String
@@ -161,8 +161,36 @@ final class RobotModelSceneView: SCNView, UIGestureRecognizerDelegate {
         }
     }
 
+    /// Lens shift that moves the middle of the picture to the middle of the uncovered area, in clip-space units.
+    /// Shared with the render thread, which applies it to whichever camera is drawing, so orbiting stays centred there.
+    private final class Lens {
+        private let lock = NSLock()
+        private var shift = SIMD2<Float>(0, 0)
+        private var size = CGSize.zero
+        func set(shift: SIMD2<Float>? = nil, size: CGSize? = nil) {
+            lock.lock(); defer { lock.unlock() }
+            if let shift { self.shift = shift }
+            if let size { self.size = size }
+        }
+        var values: (SIMD2<Float>, CGSize) { lock.lock(); defer { lock.unlock() }; return (shift, size) }
+    }
+    private let lens = Lens()
+    private nonisolated(unsafe) let lensCamera = SCNCamera()
+    private var lensShift = SIMD2<Float>(0, 0)
+    private var lensAnimation: (from: SIMD2<Float>, to: SIMD2<Float>, start: CFTimeInterval)?
+    private var lensLink: CADisplayLink?
+    private final class LensFrameTarget {
+        weak var view: RobotModelSceneView?
+        init(_ view: RobotModelSceneView) { self.view = view }
+        @objc func tick(_ link: CADisplayLink) {
+            guard let view else { link.invalidate(); return }
+            view.stepLens()
+        }
+    }
+
     init() {
         super.init(frame: .zero, options: nil)
+        delegate = self
         scene = SCNScene()
         scene?.rootNode.addChildNode(modelRoot)
         scene?.rootNode.addChildNode(batchRoot)
@@ -329,11 +357,9 @@ final class RobotModelSceneView: SCNView, UIGestureRecognizerDelegate {
         }
         cameraNode.camera?.zNear = Double(radius / 1000)
         cameraNode.camera?.zFar = Double(max(radius * 100, distance * 4))
-        // Slide the camera sideways so the model lands in the middle of the uncovered area.
-        let half = max(bounds.height / 2, 1)
-        let shift = (right * Float((visible.midX - bounds.midX) / half) + up * Float((bounds.midY - visible.midY) / half)) * fullTan * distance
-        cameraNode.simdPosition = modelCenter + direction * distance - shift
-        cameraNode.look(at: SCNVector3(modelCenter - shift))
+        // The lens shift puts the model in the middle of the uncovered area.
+        cameraNode.simdPosition = modelCenter + direction * distance
+        cameraNode.look(at: SCNVector3(modelCenter))
         // User camera control orbits a free-camera copy; switch back so the controller and view agree.
         pointOfView = cameraNode
         defaultCameraController.target = SCNVector3(modelCenter)
@@ -342,9 +368,74 @@ final class RobotModelSceneView: SCNView, UIGestureRecognizerDelegate {
         framedTransform = cameraNode.simdTransform
     }
 
-    /// Edges covered by floating controls; the model is framed in what remains.
+    /// Edges covered by floating controls; the model is framed in what remains, and the world's centre moves to its middle.
     var framingInsets: UIEdgeInsets = .zero {
-        didSet { if framingInsets != oldValue { refitIfUntouched() } }
+        didSet {
+            guard framingInsets != oldValue else { return }
+            updateLens(animated: window != nil && !bounds.isEmpty && UIView.areAnimationsEnabled)
+            refitIfUntouched()
+        }
+    }
+
+    private var lensTarget: SIMD2<Float> {
+        guard bounds.width > 0, bounds.height > 0 else { return .zero }
+        let visible = bounds.inset(by: framingInsets)
+        guard visible.width >= 80, visible.height >= 80 else { return .zero }
+        return SIMD2(Float(2 * (visible.midX - bounds.midX) / bounds.width), Float(-2 * (visible.midY - bounds.midY) / bounds.height))
+    }
+
+    private func updateLens(animated: Bool) {
+        let target = lensTarget
+        guard animated, target != lensShift else {
+            lensAnimation = nil
+            lensLink?.invalidate()
+            lensLink = nil
+            rendersContinuously = false
+            applyLens(target)
+            return
+        }
+        lensAnimation = (lensShift, target, CACurrentMediaTime())
+        if lensLink == nil {
+            let link = CADisplayLink(target: LensFrameTarget(self), selector: #selector(LensFrameTarget.tick(_:)))
+            link.add(to: .main, forMode: .common)
+            lensLink = link
+        }
+        rendersContinuously = true
+    }
+
+    fileprivate func stepLens() {
+        guard let animation = lensAnimation else { return }
+        let t = Float(min(1, (CACurrentMediaTime() - animation.start) / 0.35))
+        let eased = 1 - pow(1 - t, 3)
+        applyLens(animation.from + (animation.to - animation.from) * eased)
+        if t >= 1 { updateLens(animated: false) }
+    }
+
+    private func applyLens(_ shift: SIMD2<Float>) {
+        lensShift = shift
+        lens.set(shift: shift)
+        // Keep hit tests and projected labels in step before the next frame is drawn.
+        if let camera = pointOfView?.camera { Self.applyLens(shift, size: bounds.size, to: camera, scratch: lensCamera) }
+        layoutHUD()
+    }
+
+    private nonisolated static func applyLens(_ shift: SIMD2<Float>, size: CGSize, to camera: SCNCamera, scratch: SCNCamera) {
+        guard size.width > 0, size.height > 0 else { return }
+        scratch.fieldOfView = camera.fieldOfView
+        scratch.projectionDirection = camera.projectionDirection
+        scratch.zNear = camera.zNear
+        scratch.zFar = camera.zFar
+        scratch.usesOrthographicProjection = camera.usesOrthographicProjection
+        scratch.orthographicScale = camera.orthographicScale
+        var offset = matrix_identity_float4x4
+        offset.columns.3 = SIMD4(shift.x, shift.y, 0, 1)
+        camera.projectionTransform = SCNMatrix4(offset * simd_float4x4(scratch.projectionTransform(withViewportSize: size)))
+    }
+
+    nonisolated func renderer(_ renderer: SCNSceneRenderer, willRenderScene scene: SCNScene, atTime time: TimeInterval) {
+        let (shift, size) = lens.values
+        // The camera controller may draw through its own copy and changes its field of view as it zooms, so refresh each frame.
+        if let camera = renderer.pointOfView?.camera { Self.applyLens(shift, size: size, to: camera, scratch: lensCamera) }
     }
 
     /// Refits unless the user has since moved the camera.
@@ -354,6 +445,8 @@ final class RobotModelSceneView: SCNView, UIGestureRecognizerDelegate {
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        lens.set(size: bounds.size)
+        if lensAnimation == nil { updateLens(animated: false) }
         if bounds.size != framedSize { refitIfUntouched() }
     }
 

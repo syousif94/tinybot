@@ -91,6 +91,22 @@ enum PanelPresentation {
         #endif
     }
 
+    /// Full-screen pages that slide in from the trailing edge like a navigation push, keeping the presenter underneath.
+    static func preparePush(_ controller: UIViewController) {
+        #if !targetEnvironment(macCatalyst)
+        controller.modalPresentationStyle = .custom
+        controller.transitioningDelegate = PushTransition.shared
+        #endif
+    }
+
+    /// Lets a pushed page go back with a swipe from its leading edge.
+    static func addEdgeSwipeBack(to controller: UIViewController) -> UIScreenEdgePanGestureRecognizer {
+        let swipe = UIScreenEdgePanGestureRecognizer(target: PushTransition.shared, action: #selector(PushTransition.edgeSwiped(_:)))
+        swipe.edges = controller.view.effectiveUserInterfaceLayoutDirection == .rightToLeft ? .right : .left
+        controller.view.addGestureRecognizer(swipe)
+        return swipe
+    }
+
     static func close(_ controller: UIViewController, completion: (() -> Void)? = nil) {
         controller.view.endEditing(true)
         #if targetEnvironment(macCatalyst)
@@ -427,3 +443,106 @@ final class PanelSceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
 }
 #endif
+/// Slides a full-screen page over its presenter and back out again, so dismissing never leaves the presenter blank.
+final class PushTransition: NSObject, UIViewControllerTransitioningDelegate {
+    static let shared = PushTransition()
+    private var interaction: UIPercentDrivenInteractiveTransition?
+
+    func presentationController(forPresented presented: UIViewController, presenting: UIViewController?, source: UIViewController) -> UIPresentationController? {
+        PushPresentationController(presentedViewController: presented, presenting: presenting)
+    }
+
+    func animationController(forPresented presented: UIViewController, presenting: UIViewController, source: UIViewController) -> UIViewControllerAnimatedTransitioning? {
+        PushAnimator(presenting: true)
+    }
+
+    func animationController(forDismissed dismissed: UIViewController) -> UIViewControllerAnimatedTransitioning? {
+        PushAnimator(presenting: false)
+    }
+
+    func interactionControllerForDismissal(using animator: UIViewControllerAnimatedTransitioning) -> UIViewControllerInteractiveTransitioning? {
+        interaction
+    }
+
+    @objc func edgeSwiped(_ gesture: UIScreenEdgePanGestureRecognizer) {
+        guard let view = gesture.view else { return }
+        let sign: CGFloat = gesture.edges == .right ? -1 : 1
+        let progress = min(max(sign * gesture.translation(in: view).x / max(view.bounds.width, 1), 0), 1)
+        switch gesture.state {
+        case .began:
+            guard let controller = view.next as? UIViewController, controller.presentingViewController != nil else { return }
+            interaction = UIPercentDrivenInteractiveTransition()
+            interaction?.completionCurve = .easeOut
+            PanelPresentation.close(controller)
+        case .changed:
+            interaction?.update(progress)
+        case .ended, .cancelled, .failed:
+            guard let interaction else { return }
+            let velocity = sign * gesture.velocity(in: view).x
+            if gesture.state == .ended && (progress > 0.4 || velocity > 600) && velocity > -200 { interaction.finish() } else { interaction.cancel() }
+            self.interaction = nil
+        default: break
+        }
+    }
+}
+
+private final class PushPresentationController: UIPresentationController {
+    // Keep the presenter in the window so it is there to slide back to.
+    override var shouldRemovePresentersView: Bool { false }
+}
+
+private final class PushAnimator: NSObject, UIViewControllerAnimatedTransitioning {
+    let presenting: Bool
+    init(presenting: Bool) { self.presenting = presenting }
+
+    func transitionDuration(using transitionContext: UIViewControllerContextTransitioning?) -> TimeInterval { 0.4 }
+
+    func animateTransition(using transitionContext: UIViewControllerContextTransitioning) {
+        let key: UITransitionContextViewControllerKey = presenting ? .to : .from
+        guard let controller = transitionContext.viewController(forKey: key) else {
+            transitionContext.completeTransition(false)
+            return
+        }
+        let container = transitionContext.containerView
+        let page = controller.view!
+        let under = transitionContext.view(forKey: presenting ? .from : .to)
+            ?? transitionContext.viewController(forKey: presenting ? .from : .to)?.view
+        let width = container.bounds.width
+        let direction: CGFloat = container.effectiveUserInterfaceLayoutDirection == .rightToLeft ? -1 : 1
+        if presenting {
+            container.addSubview(page)
+            page.frame = transitionContext.finalFrame(for: controller)
+        }
+        page.layer.shadowColor = UIColor.black.cgColor
+        page.layer.shadowOpacity = 0.3
+        page.layer.shadowRadius = 12
+        let dim = UIView(frame: container.bounds)
+        dim.backgroundColor = UIColor.black.withAlphaComponent(0.25)
+        dim.isUserInteractionEnabled = false
+        container.insertSubview(dim, belowSubview: page)
+        let away = CGAffineTransform(translationX: width * direction, y: 0)
+        let behind = CGAffineTransform(translationX: -width * 0.3 * direction, y: 0)
+        page.transform = presenting ? away : .identity
+        under?.transform = presenting ? .identity : behind
+        dim.alpha = presenting ? 0 : 1
+        let animations = {
+            page.transform = self.presenting ? .identity : away
+            under?.transform = self.presenting ? behind : .identity
+            dim.alpha = self.presenting ? 1 : 0
+        }
+        let finish = {
+            let cancelled = transitionContext.transitionWasCancelled
+            page.transform = .identity
+            under?.transform = .identity
+            page.layer.shadowOpacity = 0
+            dim.removeFromSuperview()
+            transitionContext.completeTransition(!cancelled)
+        }
+        if transitionContext.isInteractive {
+            UIView.animate(withDuration: transitionDuration(using: transitionContext), delay: 0, options: [.curveLinear], animations: animations) { _ in finish() }
+        } else {
+            UIView.animate(withDuration: transitionDuration(using: transitionContext), delay: 0, usingSpringWithDamping: 1, initialSpringVelocity: 0,
+                           options: [], animations: animations) { _ in finish() }
+        }
+    }
+}
