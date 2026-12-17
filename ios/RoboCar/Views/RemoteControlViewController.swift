@@ -301,6 +301,15 @@ final class RemoteControlViewController: PanelViewController {
             button.accessibilityLabel = title
             button.toolTip = title
             button.addGestureRecognizer(UIHoverGestureRecognizer(target: self, action: #selector(tabButtonHovered(_:))))
+            // Light up and shrink while pressed, like the system tab bar.
+            button.configurationUpdateHandler = { button in
+                let pressed = button.isHighlighted
+                UIView.animate(withDuration: pressed ? 0.08 : 0.25, delay: 0, options: [.allowUserInteraction, .beginFromCurrentState]) {
+                    button.backgroundColor = pressed ? UIColor.white.withAlphaComponent(0.22) : .clear
+                    button.layer.cornerRadius = pressed ? 14 : 0
+                    button.transform = pressed ? CGAffineTransform(scaleX: 0.88, y: 0.88) : .identity
+                }
+            }
             let width = button.widthAnchor.constraint(equalToConstant: 44)
             width.priority = .init(999)
             width.isActive = true
@@ -463,8 +472,6 @@ final class RemoteControlViewController: PanelViewController {
         videoEmptyState.isHidden = isConnected
         cameraVideoView.isHidden = !isConnected
         personBoxOverlay.isHidden = !isConnected
-        joystickView.isUserInteractionEnabled = isConnected
-        joystickView.alpha = isConnected ? 1 : 0.4
         if !isConnected {
             videoFallbackImageView.image = nil
             videoFallbackImageView.isHidden = true
@@ -685,8 +692,6 @@ final class RemoteControlViewController: PanelViewController {
         PanelWindows.shared.open(.settings, from: scene) {
             let settings = RemoteControlSettingsViewController(client: client, discoveredHosts: discoveredHosts, mode: .settings)
             configurePairingHandoff(settings)
-            settings.onOpenServos = { [weak self] in self?.openServoWindow() }
-            settings.onOpenModel = { [weak self] in self?.openModel() }
             settingsViewController = settings
             settings.seedServoData(ids: remoteServoIDs, positions: remoteServoPositions, states: remoteServoStates, axisStatuses: remoteServoAxisStatuses)
             return settings
@@ -694,9 +699,6 @@ final class RemoteControlViewController: PanelViewController {
         #else
         let settings = RemoteControlSettingsViewController(client: client, discoveredHosts: discoveredHosts)
         configurePairingHandoff(settings)
-        settings.onOpenModel = { [weak self, weak settings] in
-            settings?.dismiss(animated: true) { self?.openModel() }
-        }
         settingsViewController = settings
         settings.preferredContentSize = CGSize(width: 620, height: 760)
         settings.modalPresentationStyle = .pageSheet
@@ -824,19 +826,6 @@ final class RemoteControlViewController: PanelViewController {
         modelPanel = panel
         return panel
     }
-
-    #if targetEnvironment(macCatalyst)
-    private func openServoWindow() {
-        guard let scene = view.window?.windowScene else { return }
-        PanelWindows.shared.open(.servos, from: scene) {
-            let servos = RemoteControlSettingsViewController(client: client, discoveredHosts: [], mode: .servos)
-            servoViewController = servos
-            servos.seedServoData(ids: remoteServoIDs, positions: remoteServoPositions, states: remoteServoStates, axisStatuses: remoteServoAxisStatuses)
-            servos.setConnected(client.isConnected)
-            return servos
-        }
-    }
-    #endif
 
     private func handleKeyboardDrive(_ vector: KeyboardDriveVector?) -> Bool {
         guard let vector else { return false }
@@ -1167,7 +1156,7 @@ final class RemoteControlViewController: PanelViewController {
                 updateConnectionUI(connected: false)
                 view.layoutIfNeeded()
                 precondition(!videoEmptyState.isHidden && cameraVideoView.isHidden && personBoxOverlay.isHidden)
-                precondition(!joystickView.isUserInteractionEnabled, "Joystick must be inert while disconnected")
+                precondition(joystickView.isUserInteractionEnabled && joystickView.alpha == 1, "The joystick still moves while disconnected")
                 precondition(videoFallbackImageView.image == nil && videoFallbackImageView.isHidden)
                 precondition(videoEmptyState.frame.minY == cameraVideoView.frame.minY)
                 precondition(videoEmptyState.frame.maxY <= cameraVideoView.frame.maxY)
@@ -1249,531 +1238,8 @@ extension RemoteControlViewController: UITextFieldDelegate {
     }
 }
 
-private final class RemoteControlSettingsViewController: PanelViewController {
-    enum Mode { case combined, settings, servos }
-    private let mode: Mode
-    var onOpenServos: (() -> Void)?
-    var onOpenModel: (() -> Void)?
-
-    private let client: RemoteControlClientService
-    private var discoveredHosts: [RemotePeer]
-    private let keyboardDriveState = KeyboardDriveState()
-    private let hostField = UITextField()
-    private let connectionStatusLabel = UILabel()
-    private let discoveredStack = UIStackView()
-    private let joystickView = JoystickView()
-    private let motorLabel = UILabel()
-    private let servoFromField = UITextField()
-    private let servoToField = UITextField()
-    private let servoPositionField = UITextField()
-    private let servoSpeedField = UITextField()
-    private let servoStatusLabel = UILabel()
-    private let servoListView = ServoControlListView()
-    private var servoCommander: RemoteServoCommander?
-    private weak var robotModelEditor: RobotModelViewController?
-    private var modelServoIDs: [UInt8] = []
-
-    override var canBecomeFirstResponder: Bool { true }
-
-    override var keyCommands: [UIKeyCommand]? {
-        [
-            UIKeyCommand(input: UIKeyCommand.inputEscape, modifierFlags: [], action: #selector(doneTapped)),
-            UIKeyCommand(input: "w", modifierFlags: .command, action: #selector(doneTapped))
-        ]
-    }
-
-    init(client: RemoteControlClientService, discoveredHosts: [RemotePeer], mode: Mode = .combined) {
-        self.client = client
-        self.discoveredHosts = discoveredHosts
-        self.mode = mode
-        super.init(nibName: nil, bundle: nil)
-    }
-
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-
-    override func viewDidLoad() {
-        super.viewDidLoad()
-        view.backgroundColor = UIColor(white: 0.11, alpha: 1)
-        setupUI()
-        rebuildDiscoveredHosts()
-        setConnected(client.isConnected)
-    }
-
-    override func viewDidAppear(_ animated: Bool) {
-        super.viewDidAppear(animated)
-        becomeFirstResponder()
-        servoListView.setScreenActive(mode != .settings)
-    }
-
-    override func viewWillDisappear(_ animated: Bool) {
-        super.viewWillDisappear(animated)
-        stopKeyboardDriveIfNeeded()
-        servoListView.setScreenActive(false)
-    }
-
-    override func panelVisibilityChanged(_ visible: Bool) {
-        super.panelVisibilityChanged(visible)
-        servoListView.setScreenActive(visible && mode != .settings)
-    }
-
-    override func panelResignedKey() {
-        stopKeyboardDriveIfNeeded()
-        if mode != .servos { client.sendStopDrive() }
-        servoListView.stopAllJogs()
-    }
-
-    func setConnected(_ connected: Bool) {
-        guard isViewLoaded else { return }
-        robotModelEditor?.motors.connectionChanged()
-        servoListView.setControlsEnabled(connected)
-        joystickView.isUserInteractionEnabled = connected
-        if !connected {
-            servoListView.setServoIDs([])
-            servoStatusLabel.text = "Disconnected"
-        }
-    }
-
-    override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-        if !view.hasFirstResponderTextInput, handleKeyboardDrive(keyboardDriveState.pressesBegan(presses)) {
-            return
-        }
-        super.pressesBegan(presses, with: event)
-    }
-
-    override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-        if !view.hasFirstResponderTextInput, handleKeyboardDrive(keyboardDriveState.pressesEnded(presses)) {
-            return
-        }
-        super.pressesEnded(presses, with: event)
-    }
-
-    override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-        if !view.hasFirstResponderTextInput, handleKeyboardDrive(keyboardDriveState.pressesEnded(presses)) {
-            return
-        }
-        super.pressesCancelled(presses, with: event)
-    }
-
-    func updateDiscoveredHosts(_ hosts: [RemotePeer]) {
-        discoveredHosts = hosts
-        if isViewLoaded {
-            rebuildDiscoveredHosts()
-        }
-    }
-
-    // MARK: - Servo data feed (from parent controller)
-
-    func seedServoData(ids: [UInt8], positions: [UInt8: UInt16], states: [UInt8: ServoState], axisStatuses: [UInt8: ServoAxisStatus]) {
-        loadViewIfNeeded()
-        modelServoIDs = ids
-        servoListView.setServoIDs(ids)
-        if !positions.isEmpty {
-            servoListView.apply(positions: positions)
-        }
-        states.values.forEach { servoListView.apply(state: $0) }
-        axisStatuses.values.forEach { servoListView.apply(axisStatus: $0) }
-    }
-
-    func updateServoIDs(_ ids: [UInt8]) {
-        guard isViewLoaded else { return }
-        modelServoIDs = ids
-        robotModelEditor?.motors.updateIDs(ids)
-        servoListView.setServoIDs(ids)
-        servoStatusLabel.text = ids.isEmpty ? "No servos found" : "\(ids.count) servo\(ids.count == 1 ? "" : "s") scanned"
-    }
-
-    func applyServoPositions(_ positions: [UInt8: UInt16]) {
-        guard isViewLoaded else { return }
-        servoListView.apply(positions: positions)
-    }
-
-    func applyServoState(_ state: ServoState) {
-        guard isViewLoaded else { return }
-        robotModelEditor?.motors.receive(state)
-        servoListView.apply(state: state)
-    }
-
-    func applyServoAxisStatus(_ status: ServoAxisStatus) {
-        guard isViewLoaded else { return }
-        robotModelEditor?.motors.receive(status)
-        servoListView.apply(axisStatus: status)
-    }
-
-    private func setupUI() {
-        let outerScroll = UIScrollView()
-        outerScroll.translatesAutoresizingMaskIntoConstraints = false
-        outerScroll.keyboardDismissMode = .interactive
-        #if targetEnvironment(macCatalyst)
-        outerScroll.contentInsetAdjustmentBehavior = .never
-        #endif
-        self.view.addSubview(outerScroll)
-        let view = UIView()
-        view.translatesAutoresizingMaskIntoConstraints = false
-        outerScroll.addSubview(view)
-        let preferredContentHeight = view.heightAnchor.constraint(equalTo: outerScroll.frameLayoutGuide.heightAnchor)
-        preferredContentHeight.priority = .defaultLow
-        NSLayoutConstraint.activate([
-            outerScroll.topAnchor.constraint(equalTo: self.view.safeAreaLayoutGuide.topAnchor),
-            outerScroll.leadingAnchor.constraint(equalTo: self.view.leadingAnchor),
-            outerScroll.trailingAnchor.constraint(equalTo: self.view.trailingAnchor),
-            outerScroll.bottomAnchor.constraint(equalTo: self.view.keyboardLayoutGuide.topAnchor),
-            view.topAnchor.constraint(equalTo: outerScroll.contentLayoutGuide.topAnchor),
-            view.leadingAnchor.constraint(equalTo: outerScroll.contentLayoutGuide.leadingAnchor),
-            view.trailingAnchor.constraint(equalTo: outerScroll.contentLayoutGuide.trailingAnchor),
-            view.bottomAnchor.constraint(equalTo: outerScroll.contentLayoutGuide.bottomAnchor),
-            view.widthAnchor.constraint(equalTo: outerScroll.frameLayoutGuide.widthAnchor),
-            preferredContentHeight,
-            view.heightAnchor.constraint(greaterThanOrEqualTo: outerScroll.frameLayoutGuide.heightAnchor)
-        ])
-        let title = UILabel()
-        title.translatesAutoresizingMaskIntoConstraints = false
-        title.text = mode == .combined ? "Remote Controls" : (mode == .settings ? "Settings" : "ST3215 Servos")
-        title.textColor = .white
-        title.font = .systemFont(ofSize: 22, weight: .bold)
-        view.addSubview(title)
-
-        let doneButton = makeIconButton("xmark.circle.fill", action: #selector(doneTapped))
-        view.addSubview(doneButton)
-
-        let switchModeButton = makeButton("Switch to Brain", systemImageName: "arrow.triangle.2.circlepath", action: #selector(switchToRobotTapped))
-        view.addSubview(switchModeButton)
-
-        let robotModelButton = makeButton("Model Editor", systemImageName: "cube.transparent", action: #selector(openRobotModelTapped))
-        view.addSubview(robotModelButton)
-
-        let connectionTitle = UILabel()
-        connectionTitle.translatesAutoresizingMaskIntoConstraints = false
-        connectionTitle.text = "Connection"
-        connectionTitle.textColor = UIColor.white.withAlphaComponent(0.75)
-        connectionTitle.font = .systemFont(ofSize: 15, weight: .semibold)
-        view.addSubview(connectionTitle)
-
-        hostField.translatesAutoresizingMaskIntoConstraints = false
-        hostField.text = "Paired Devices"
-        hostField.isUserInteractionEnabled = false
-        hostField.textColor = .white
-        hostField.backgroundColor = UIColor(white: 0.2, alpha: 1)
-        hostField.layer.cornerRadius = 8
-        hostField.autocorrectionType = .no
-        hostField.autocapitalizationType = .none
-        hostField.keyboardType = .URL
-        hostField.returnKeyType = .done
-        hostField.leftView = UIView(frame: CGRect(x: 0, y: 0, width: 12, height: 0))
-        hostField.leftViewMode = .always
-        view.addSubview(hostField)
-
-        let connectButton = makeIconButton("qrcode.viewfinder", action: #selector(connectTapped))
-        connectButton.accessibilityLabel = "Manage paired devices"
-        view.addSubview(connectButton)
-
-        connectionStatusLabel.translatesAutoresizingMaskIntoConstraints = false
-        connectionStatusLabel.text = "Remembered robots"
-        connectionStatusLabel.textColor = UIColor.white.withAlphaComponent(0.6)
-        connectionStatusLabel.font = .systemFont(ofSize: 13, weight: .medium)
-        view.addSubview(connectionStatusLabel)
-
-        discoveredStack.translatesAutoresizingMaskIntoConstraints = false
-        discoveredStack.axis = .horizontal
-        discoveredStack.spacing = 8
-        discoveredStack.alignment = .fill
-        view.addSubview(discoveredStack)
-
-        motorLabel.translatesAutoresizingMaskIntoConstraints = false
-        motorLabel.text = "x: 0.00  y: 0.00"
-        motorLabel.textColor = .cyan
-        motorLabel.font = .monospacedSystemFont(ofSize: 14, weight: .medium)
-        view.addSubview(motorLabel)
-
-        joystickView.translatesAutoresizingMaskIntoConstraints = false
-        joystickView.onMove = { [weak self] x, y in
-            self?.client.sendDrive(x: x, y: y)
-            self?.motorLabel.text = String(format: "x: %.2f  y: %.2f", x, y)
-        }
-        joystickView.onRelease = { [weak self] in
-            self?.client.sendStopDrive()
-            self?.motorLabel.text = "x: 0.00  y: 0.00"
-        }
-        view.addSubview(joystickView)
-
-        let servoTitle = UILabel()
-        servoTitle.translatesAutoresizingMaskIntoConstraints = false
-        servoTitle.text = "ST3215 Servos"
-        servoTitle.textColor = UIColor.white.withAlphaComponent(0.75)
-        servoTitle.font = .systemFont(ofSize: 15, weight: .semibold)
-        view.addSubview(servoTitle)
-
-        servoStatusLabel.translatesAutoresizingMaskIntoConstraints = false
-        servoStatusLabel.text = "Scan to list servos"
-        servoStatusLabel.textColor = UIColor.cyan.withAlphaComponent(0.8)
-        servoStatusLabel.font = .monospacedSystemFont(ofSize: 12, weight: .medium)
-        servoStatusLabel.textAlignment = .right
-        view.addSubview(servoStatusLabel)
-
-        [servoFromField, servoToField, servoPositionField, servoSpeedField].forEach(configureField)
-        servoFromField.placeholder = "From"
-        servoToField.placeholder = "To"
-        servoPositionField.placeholder = "Position"
-        servoSpeedField.placeholder = "Speed"
-        servoFromField.text = "1"
-        servoToField.text = "20"
-        servoPositionField.text = "2048"
-        servoSpeedField.text = "1000"
-
-        let scanButton = makeButton("Scan", systemImageName: "dot.radiowaves.left.and.right", action: #selector(scanServosTapped))
-        let moveAllButton = makeButton("Move All", systemImageName: "arrow.up.and.down.square", action: #selector(moveAllTapped))
-
-        let scanRow = UIStackView(arrangedSubviews: [servoFromField, servoToField, scanButton])
-        let moveAllRow = UIStackView(arrangedSubviews: [servoPositionField, servoSpeedField, moveAllButton])
-        [scanRow, moveAllRow].forEach { row in
-            row.translatesAutoresizingMaskIntoConstraints = false
-            row.axis = .horizontal
-            row.spacing = 8
-            row.distribution = .fillEqually
-            view.addSubview(row)
-        }
-
-        let commander = RemoteServoCommander(client: client)
-        servoCommander = commander
-        servoListView.commander = commander
-        servoListView.onStatus = { [weak self] text, isError in
-            self?.servoStatusLabel.text = text
-            self?.servoStatusLabel.textColor = isError
-                ? UIColor(red: 1.0, green: 0.35, blue: 0.35, alpha: 1)
-                : UIColor.cyan.withAlphaComponent(0.8)
-        }
-        servoListView.presentConfirmation = { [weak self] title, message, action in
-            let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
-            alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-            alert.addAction(UIAlertAction(title: "Confirm", style: .destructive) { _ in action() })
-            self?.present(alert, animated: true)
-        }
-
-        let servoScrollView = UIScrollView()
-        servoScrollView.translatesAutoresizingMaskIntoConstraints = false
-        servoScrollView.alwaysBounceVertical = true
-        servoScrollView.keyboardDismissMode = .interactive
-        #if targetEnvironment(macCatalyst)
-        servoScrollView.contentInsetAdjustmentBehavior = .never
-        #endif
-        view.addSubview(servoScrollView)
-        servoScrollView.addSubview(servoListView)
-        servoListView.translatesAutoresizingMaskIntoConstraints = false
-
-        NSLayoutConstraint.activate([
-            title.topAnchor.constraint(equalTo: view.topAnchor, constant: 24),
-            title.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 24),
-
-            doneButton.centerYAnchor.constraint(equalTo: title.centerYAnchor),
-            doneButton.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -24),
-            doneButton.widthAnchor.constraint(equalToConstant: 44),
-            doneButton.heightAnchor.constraint(equalToConstant: 38),
-            title.trailingAnchor.constraint(lessThanOrEqualTo: doneButton.leadingAnchor, constant: -8)
-        ])
-
-        let connectionViews: [UIView] = [robotModelButton, switchModeButton, connectionTitle, hostField, connectButton, connectionStatusLabel, discoveredStack, motorLabel, joystickView]
-        connectionViews.forEach { $0.isHidden = mode == .servos }
-        if mode != .servos {
-            NSLayoutConstraint.activate([
-            robotModelButton.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 20),
-            robotModelButton.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 24),
-            robotModelButton.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -24),
-            robotModelButton.heightAnchor.constraint(equalToConstant: 44),
-
-            switchModeButton.topAnchor.constraint(equalTo: robotModelButton.bottomAnchor, constant: 12),
-            switchModeButton.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 24),
-            switchModeButton.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -24),
-            switchModeButton.heightAnchor.constraint(equalToConstant: 40),
-
-            connectionTitle.topAnchor.constraint(equalTo: switchModeButton.bottomAnchor, constant: 18),
-            connectionTitle.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 24),
-
-            hostField.topAnchor.constraint(equalTo: connectionTitle.bottomAnchor, constant: 10),
-            hostField.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 24),
-            hostField.heightAnchor.constraint(equalToConstant: 40),
-
-            connectButton.leadingAnchor.constraint(equalTo: hostField.trailingAnchor, constant: 8),
-            connectButton.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -24),
-            connectButton.centerYAnchor.constraint(equalTo: hostField.centerYAnchor),
-            connectButton.widthAnchor.constraint(equalToConstant: 54),
-            connectButton.heightAnchor.constraint(equalTo: hostField.heightAnchor),
-
-            connectionStatusLabel.topAnchor.constraint(equalTo: hostField.bottomAnchor, constant: 10),
-            connectionStatusLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 24),
-            connectionStatusLabel.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -24),
-
-            discoveredStack.topAnchor.constraint(equalTo: connectionStatusLabel.bottomAnchor, constant: 8),
-            discoveredStack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 24),
-            discoveredStack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -24),
-            discoveredStack.heightAnchor.constraint(equalToConstant: 38),
-
-            motorLabel.topAnchor.constraint(equalTo: discoveredStack.bottomAnchor, constant: 20),
-            motorLabel.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-
-            joystickView.topAnchor.constraint(equalTo: motorLabel.bottomAnchor, constant: 12),
-            joystickView.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-            joystickView.widthAnchor.constraint(equalToConstant: 190),
-            joystickView.heightAnchor.constraint(equalToConstant: 190)
-            ])
-        }
-
-        let servoViews: [UIView] = [servoTitle, servoStatusLabel, scanRow, moveAllRow, servoScrollView]
-        servoViews.forEach { $0.isHidden = mode == .settings }
-        if mode == .settings {
-            let openServosButton = makeButton("Servos", systemImageName: "slider.horizontal.3", action: #selector(openServosTapped))
-            view.addSubview(openServosButton)
-            NSLayoutConstraint.activate([
-                openServosButton.topAnchor.constraint(equalTo: joystickView.bottomAnchor, constant: 24),
-                openServosButton.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 24),
-                openServosButton.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -24),
-                openServosButton.heightAnchor.constraint(equalToConstant: 44),
-                view.bottomAnchor.constraint(greaterThanOrEqualTo: openServosButton.bottomAnchor, constant: 24)
-            ])
-        } else {
-            NSLayoutConstraint.activate([
-            servoTitle.topAnchor.constraint(equalTo: mode == .servos ? title.bottomAnchor : joystickView.bottomAnchor, constant: 28),
-            servoTitle.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 24),
-
-            servoStatusLabel.centerYAnchor.constraint(equalTo: servoTitle.centerYAnchor),
-            servoStatusLabel.leadingAnchor.constraint(equalTo: servoTitle.trailingAnchor, constant: 12),
-            servoStatusLabel.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -24),
-
-            scanRow.topAnchor.constraint(equalTo: servoTitle.bottomAnchor, constant: 12),
-            scanRow.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 24),
-            scanRow.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -24),
-            scanRow.heightAnchor.constraint(equalToConstant: 40),
-
-            moveAllRow.topAnchor.constraint(equalTo: scanRow.bottomAnchor, constant: 10),
-            moveAllRow.leadingAnchor.constraint(equalTo: scanRow.leadingAnchor),
-            moveAllRow.trailingAnchor.constraint(equalTo: scanRow.trailingAnchor),
-            moveAllRow.heightAnchor.constraint(equalTo: scanRow.heightAnchor),
-
-            servoScrollView.topAnchor.constraint(equalTo: moveAllRow.bottomAnchor, constant: 12),
-            servoScrollView.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 24),
-            servoScrollView.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -24),
-            servoScrollView.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -12),
-            servoScrollView.heightAnchor.constraint(greaterThanOrEqualToConstant: 280),
-
-            servoListView.topAnchor.constraint(equalTo: servoScrollView.contentLayoutGuide.topAnchor),
-            servoListView.leadingAnchor.constraint(equalTo: servoScrollView.contentLayoutGuide.leadingAnchor),
-            servoListView.trailingAnchor.constraint(equalTo: servoScrollView.contentLayoutGuide.trailingAnchor),
-            servoListView.bottomAnchor.constraint(equalTo: servoScrollView.contentLayoutGuide.bottomAnchor),
-            servoListView.widthAnchor.constraint(equalTo: servoScrollView.frameLayoutGuide.widthAnchor)
-        ])
-        }
-    }
-
-    private func configureField(_ field: UITextField) {
-        field.translatesAutoresizingMaskIntoConstraints = false
-        field.textColor = .white
-        field.backgroundColor = UIColor(white: 0.2, alpha: 1)
-        field.layer.cornerRadius = 8
-        field.keyboardType = .numberPad
-        field.textAlignment = .center
-        field.font = .systemFont(ofSize: 14, weight: .medium)
-    }
-
-    private func makeButton(_ title: String, systemImageName: String, action: Selector) -> UIButton {
-        let button = UIButton(type: .system)
-        configureGlassButton(button, title: title, systemImageName: systemImageName)
-        button.addTarget(self, action: action, for: .touchUpInside)
-        return button
-    }
-
-    private func makeIconButton(_ systemImageName: String, action: Selector) -> UIButton {
-        let button = UIButton(type: .system)
-        configureIconGlassButton(button, systemImageName: systemImageName)
-        button.addTarget(self, action: action, for: .touchUpInside)
-        return button
-    }
-
-    private func rebuildDiscoveredHosts() {
-        discoveredStack.arrangedSubviews.forEach { view in
-            discoveredStack.removeArrangedSubview(view)
-            view.removeFromSuperview()
-        }
-        guard !discoveredHosts.isEmpty else {
-            connectionStatusLabel.text = "No paired robots"
-            return
-        }
-        connectionStatusLabel.text = "Remembered robots"
-        for (index, host) in discoveredHosts.prefix(3).enumerated() {
-            let button = makeButton(host.name, systemImageName: "network", action: #selector(discoveredHostTapped(_:)))
-            button.tag = index
-            discoveredStack.addArrangedSubview(button)
-        }
-    }
-
-    @objc private func doneTapped() {
-        PanelPresentation.close(self)
-    }
-
-    @objc private func openServosTapped() { onOpenServos?() }
-
-    @objc private func openRobotModelTapped() {
-        if let onOpenModel { onOpenModel(); return }
-        guard let commander = servoCommander else { return }
-        servoListView.setScreenActive(false)
-        let motors = RobotRigMotorController(commander: commander, connectionAvailable: { [weak client] in client?.isConnected == true },
-                             robotIdentity: { RemoteControlIrohSession.shared.connectedPeer.map { "iroh:\($0.id)" } },
-                             connectionIdentity: { RemoteControlIrohSession.shared.sessionID.uuidString })
-        motors.updateIDs(modelServoIDs)
-        let editor = RobotModelViewController(motors: motors)
-        robotModelEditor = editor
-        PanelPresentation.preparePush(editor)
-        present(editor, animated: true)
-    }
-
-    @objc private func switchToRobotTapped() {
-        requestAppRoleSwitch(.robot)
-    }
-
-    @objc private func connectTapped() {
-        client.sendStopDrive()
-        RemotePairingViewController.show(from: self)
-    }
-
-    @objc private func discoveredHostTapped(_ sender: UIButton) {
-        guard discoveredHosts.indices.contains(sender.tag) else { return }
-        client.connect(to: discoveredHosts[sender.tag])
-    }
-
-    @objc private func scanServosTapped() {
-        view.endEditing(true)
-        let from = UInt8(servoFromField.text ?? "") ?? 1
-        let to = UInt8(servoToField.text ?? "") ?? 20
-        servoCommander?.rescanServos(from: from, to: to)
-        servoStatusLabel.text = "Scanning \(from)-\(to)"
-    }
-
-    @objc private func moveAllTapped() {
-        view.endEditing(true)
-        let position = UInt16(servoPositionField.text ?? "") ?? 2048
-        let speed = UInt16(servoSpeedField.text ?? "") ?? 1000
-        servoCommander?.moveDiscoveredServos(position: min(position, 4095), speed: min(speed, 4095), acceleration: 50)
-        servoStatusLabel.text = "Moving all to \(min(position, 4095))"
-    }
-
-    private func handleKeyboardDrive(_ vector: KeyboardDriveVector?) -> Bool {
-        guard let vector else { return false }
-        if vector.isActive {
-            client.sendDrive(x: vector.x, y: vector.y)
-            motorLabel.text = String(format: "x: %.2f  y: %.2f", vector.x, vector.y)
-        } else {
-            client.sendStopDrive()
-            motorLabel.text = "x: 0.00  y: 0.00"
-        }
-        return true
-    }
-
-    private func stopKeyboardDriveIfNeeded() {
-        _ = handleKeyboardDrive(keyboardDriveState.reset())
-    }
-}
-
 /// Relays `ServoCommanding` operations to the robot host over the remote link.
-private final class RemoteServoCommander: ServoCommanding {
+final class RemoteServoCommander: ServoCommanding {
     private let client: RemoteControlClientService
 
     init(client: RemoteControlClientService) {
@@ -1804,32 +1270,6 @@ private final class RemoteServoCommander: ServoCommanding {
     func moveServoToAngle(id: UInt8, degrees: Double) { send("moveServoToAngle") { $0.id = id; $0.degrees = degrees } }
     func refreshServoAxisStatus(id: UInt8) { send("refreshServoAxisStatus") { $0.id = id } }
     func gripServo(id: UInt8, percent: Double, maxLoad: UInt16) { send("gripServo") { $0.id = id; $0.percent = percent; $0.load = maxLoad } }
-}
-
-fileprivate func configureGlassButton(_ button: UIButton, title: String, systemImageName: String) {
-    button.translatesAutoresizingMaskIntoConstraints = false
-
-    var configuration = UIButton.Configuration.plain()
-    configuration.title = title
-    configuration.image = UIImage(systemName: systemImageName)
-    configuration.imagePadding = 6
-    configuration.baseForegroundColor = .white
-    configuration.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12)
-    button.configuration = configuration
-    button.titleLabel?.numberOfLines = 1
-    button.titleLabel?.lineBreakMode = .byTruncatingTail
-    button.titleLabel?.adjustsFontSizeToFitWidth = true
-    button.titleLabel?.minimumScaleFactor = 0.78
-
-    button.tintColor = .white
-    button.backgroundColor = UIColor.white.withAlphaComponent(0.16)
-    button.layer.cornerRadius = 12
-    button.layer.borderWidth = 1
-    button.layer.borderColor = UIColor.white.withAlphaComponent(0.28).cgColor
-    button.layer.shadowColor = UIColor.black.cgColor
-    button.layer.shadowOpacity = 0.25
-    button.layer.shadowRadius = 12
-    button.layer.shadowOffset = CGSize(width: 0, height: 4)
 }
 
 fileprivate func configureIconGlassButton(_ button: UIButton, systemImageName: String) {

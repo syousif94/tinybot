@@ -30,11 +30,22 @@ final class RemoteControlClientService: NSObject {
         video.onFrame = { [weak self] size in self?.onVideoFrameSize?(size) }
         transport.onMessage = { [weak self] data in
             guard let message = try? JSONDecoder().decode(RemoteMessage.self, from: data) else { return }
+            RemoteCommsLog.shared.record(message, outgoing: false)
             self?.onMessage?(message)
         }
         transport.onVideo = { [weak self] data in self?.video.display(data) }
-        transport.onConnected = { [weak self] in self?.onConnected?() }
-        transport.onDisconnected = { [weak self] in self?.video.reset(); self?.onDisconnected?() }
+        transport.onConnected = { [weak self, weak transport] in
+            let peer = transport?.connectedPeer
+            RemoteConnectionHistory.shared.connected(to: peer)
+            RemoteCommsLog.shared.note("Connected to \(peer?.name ?? "robot")")
+            self?.onConnected?()
+        }
+        transport.onDisconnected = { [weak self] in
+            RemoteConnectionHistory.shared.disconnected()
+            RemoteCommsLog.shared.note("Disconnected")
+            self?.video.reset()
+            self?.onDisconnected?()
+        }
         transport.onNeedsKeyframe = nil
     }
 
@@ -91,6 +102,7 @@ final class RemoteControlClientService: NSObject {
         outbound.ts = Date().timeIntervalSince1970
         sequence += 1
         guard let data = try? JSONEncoder().encode(outbound) else { return }
+        RemoteCommsLog.shared.record(outbound, outgoing: true)
         transport.sendMessage(data)
     }
 
