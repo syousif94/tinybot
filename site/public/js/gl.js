@@ -190,6 +190,12 @@ function tbGLFrame(R,bot,cam,robots,world,hl,pick,fx){
   }
   gl.uniform1f(U.uGhost,0); tbUpdate(bot,robots[0].vals);
   if(tg){var out=new Uint8Array(bw*bh*4); gl.readPixels(0,0,bw,bh,gl.RGBA,gl.UNSIGNED_BYTE,out); gl.bindFramebuffer(gl.FRAMEBUFFER,null); return out;}
+  if(pick&&pick[2]){ // fingers: pick[2] is how far off they may be, and the joint pick[3] wins over a closer one
+    var sc=bw/cam.W,rr=Math.ceil(pick[2]*sc),n=2*rr+1,near=new Uint8Array(n*n*4),best=null,bd=1e9,nx,ny,o,d2,nj;
+    gl.readPixels(Math.round(pick[0]*sc)-rr,Math.round((1-pick[1]/cam.H)*bh)-rr,n,n,gl.RGBA,gl.UNSIGNED_BYTE,near); gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+    for(ny=0;ny<n;ny+=2)for(nx=0;nx<n;nx+=2){ o=(ny*n+nx)*4; if(!near[o]||near[o]>gs.length)continue; d2=(nx-rr)*(nx-rr)+(ny-rr)*(ny-rr); if(d2>rr*rr)continue;
+      nj=tbGroupJoint(gs[near[o]-1].id); if(!nj)continue; if(nj===pick[3])d2-=rr*rr; if(d2<bd){bd=d2;best=nj;} }
+    return best?{joint:best}:null; }
   if(pick){var px=new Uint8Array(4); gl.readPixels(Math.round(pick[0]/cam.W*bw),Math.round((1-pick[1]/cam.H)*bh),1,1,gl.RGBA,gl.UNSIGNED_BYTE,px); gl.bindFramebuffer(gl.FRAMEBUFFER,null); return px[0]>0&&px[0]<=gs.length?{joint:tbGroupJoint(gs[px[0]-1].id),part:px[1]>0&&px[1]<=TB_E.length?tbPartOf(TB_E[px[1]-1]):null}:null;}
   return root;
 }

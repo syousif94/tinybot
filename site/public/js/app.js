@@ -62,15 +62,22 @@ class Component extends DCLogic {
     this.hit = hit;
     var tipOf = function (sd) { return tbAt(self.bot2.groups[self.bot2.idx[sd + '4']].m, self.bot2.tip[sd]); };
     stage.addEventListener('pointerdown', function (e) {
-      var z = self.zone(); if (!self.S || !self.camNow || z === 'A') return;
-      var p = at(e), h = hit(p), S = self.S, id = h && z !== 'X' ? h.joint : null;
+      var z = self.zone(); if (!self.S || !self.camNow || z === 'A' || !e.isPrimary) return;
+      var p = at(e), h = hit(p), S = self.S, id = h && z !== 'X' ? h.joint : null, near = null;
+      if (!id && z !== 'X' && e.pointerType === 'touch') { near = hit([p[0], p[1], 28, ui.selShow ? ui.sel : null]); id = near && near.joint; } // a finger only has to land near a joint
+      if ((self.state || {}).items) self.setState({ items: false });
       stage.focus({ preventScroll: true }); try { stage.setPointerCapture(e.pointerId); } catch (x) {}
-      drag = { p: p, start: p, id: id, part: h && z === 'X' ? h.part : null, moved: false };
+      drag = { p: p, start: p, id: id, part: h && z === 'X' ? h.part : null, near: !!near, moved: false };
       if (id && id.charAt(1) === 'g') { var side = id.charAt(0), tw; tbUpdate(self.bot2, S.vals); drag.side = side; ui.ikT = { L: tipOf('L'), R: tipOf('R') }; tw = self.camNow.project(tbToWorld(S, self.bot2, ui.ikT[side])); drag.depth = tw ? tw[2] : 3; }
       if (id) { self.select(id); ui.selShow = true; }
       stage.style.cursor = 'grabbing';
     });
+    // While a finger holds a joint, the page must not scroll: the browser would take the touch over and cancel the drag.
+    // This runs after pointerdown. Touches anywhere else still scroll.
+    var hold = function (e) { if (drag && drag.id && e.cancelable) e.preventDefault(); };
+    stage.addEventListener('touchstart', hold, { passive: false }); stage.addEventListener('touchmove', hold, { passive: false });
     stage.addEventListener('pointermove', function (e) {
+      if (!e.isPrimary) return;
       var p = at(e), S = self.S, cam = self.camNow;
       ui.mouse = p;
       if (!drag) { ui.pickDue = true; return; }
@@ -94,15 +101,16 @@ class Component extends DCLogic {
         var j = self.joint(drag.id); tbJointSet(S.vals, j, tbJointGet(S.vals, j) + (dx - dy) * (j.max - j.min) / 420); ui.gripT = null;
       } else { ui.oyaw -= dx * 0.008; ui.opitch = Math.max(-0.3, Math.min(0.6, ui.opitch + dy * 0.006)); }
     });
-    var up = function () {
+    var up = function (e) {
+      if (!e.isPrimary) return;
       var z = self.zone();
       if (drag && !drag.moved && self.S && self.camNow) {
         if (z === 'X' && drag.part) self.setState({ part: drag.part });
-        else if (z === 'C' && !drag.id) { tbSimClick(self.S, self.bot2, tbPickRay(self.S, self.camNow.eye, self.camNow.ray(drag.p[0], drag.p[1]))); self.S.userTask = true; self.ui.manualUntil = self.S.t + 6; }
+        else if (z === 'C' && (!drag.id || drag.near)) { tbSimClick(self.S, self.bot2, tbPickRay(self.S, self.camNow.eye, self.camNow.ray(drag.p[0], drag.p[1]))); self.S.userTask = true; self.ui.manualUntil = self.S.t + 6; }
       }
       drag = null; stage.style.cursor = 'grab';
     };
-    stage.addEventListener('pointerup', up); stage.addEventListener('pointercancel', function () { drag = null; });
+    stage.addEventListener('pointerup', up); stage.addEventListener('pointercancel', function (e) { if (e.isPrimary) drag = null; });
     stage.addEventListener('pointerleave', function () { if (!drag) { ui.hover = null; ui.hoverPart = null; ui.mouse = null; } });
     var keyName = function (e) { var k = e.key.length === 1 ? e.key.toLowerCase() : e.key; return ({ ArrowUp: 'w', ArrowDown: 's', ArrowLeft: 'a', ArrowRight: 'd' })[k] || k; };
     stage.addEventListener('keydown', function (e) {
