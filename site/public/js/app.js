@@ -211,8 +211,8 @@ class Component extends DCLogic {
       g.globalAlpha = 1; }
     var ha = tbSm(u1, 0.8, 1) * (1 - tbSm(ux, 0, 0.3)); ui.grips = null; // the circles to drag the grippers by
     if (ha > 0.01) { var gr = {}; tbUpdate(bot, S.vals); ['L', 'R'].forEach(function (s) { var q = cam.project(tbToWorld(S, bot, tbAt(bot.groups[bot.idx[s + '4']].m, bot.tip[s]))); if (!q) return; gr[s] = q;
-        var held = ui.pull === s, r = held ? 20 : ui.hover === s + 'g' ? 19 : 17; g.globalAlpha = ha; g.fillStyle = '#000000'; g.beginPath(); g.arc(q[0], q[1], r, 0, 6.2832); g.fill();
-        g.fillStyle = '#FFFFFF'; g.beginPath(); g.arc(q[0], q[1], held ? 10 : 8, 0, 6.2832); g.fill(); });
+        var held = ui.pull === s, r = held ? 12 : ui.hover === s + 'g' ? 12 : 10; g.globalAlpha = ha; g.fillStyle = '#000000'; g.beginPath(); g.arc(q[0], q[1], r, 0, 6.2832); g.fill();
+        g.fillStyle = '#FFFFFF'; g.beginPath(); g.arc(q[0], q[1], held ? 6 : 5, 0, 6.2832); g.fill(); });
       g.globalAlpha = 1; if (ha > 0.5) ui.grips = gr; }
     if (u2 > 0.5) {
       g.globalAlpha = (u2 - 0.5) * 2; g.strokeStyle = blue; g.lineWidth = 2.5; g.beginPath(); for (i = 0; i <= 32; i++) { p = cam.project([S.px + Math.cos(i / 32 * 6.2832) * 0.26, 0.02, S.pz + Math.sin(i / 32 * 6.2832) * 0.26]); if (p) { if (i) g.lineTo(p[0], p[1]); else g.moveTo(p[0], p[1]); } } g.stroke();
