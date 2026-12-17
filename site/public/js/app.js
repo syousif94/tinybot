@@ -180,8 +180,8 @@ class Component extends DCLogic {
     if (this.frame % 20 === 1 || this.heroW !== a.W) { this.heroW = a.W; var sec = document.getElementById('top'); this.heroTop = sec && sec.firstElementChild ? sec.firstElementChild.offsetTop - sec.offsetTop : 300; }
     var y0 = wide ? a.H * 0.08 : 76, y1 = wide ? a.H * 0.85 : Math.max(200, this.heroTop - 22), size = Math.min(y1 - y0, wide ? a.W * 0.5 : a.W * 0.8), ch = Math.cos(h), sh = Math.sin(h);
     var fig = function (x, y) { return [S.px + ch * x + sh * V.z, y, S.pz - sh * x + ch * V.z]; }, fc = fig(0, V.r);
-    var A = [fc[0], fc[1], fc[2], h + 0.6, 0.1, 2 * V.r * a.H / (size * 2 * Math.tan(0.3)), wide ? 1 - (size * 1.04 + 72) / a.W : 0, 1 - (y0 + y1) / a.H], B = [S.px, 0.29, S.pz, h + 0.6 + ui.oyaw, 0.2 + ui.opitch, wide ? 1.5 : 2.6, wide ? 0.22 : 0, 0],
-      X = [S.px, 0.385, S.pz, h + 0.32 + ui.oyaw, 0.16 + ui.opitch, wide ? 1.3 : 2.6, wide ? 0.12 : 0, wide ? 0 : 0.2], C = [0, 0.1, 0, 0.45 + ui.oyaw, 0.52 + ui.opitch, wide ? 6.4 : 10.5, 0, 0], cm = [];
+    var A = [fc[0], fc[1], fc[2], h + 0.6, 0.1, 2 * V.r * a.H / (size * 2 * Math.tan(0.3)), wide ? 1 - (size * 1.04 + 72) / a.W : 0, 1 - (y0 + y1) / a.H], B = [S.px, 0.29, S.pz, h + 0.6 + ui.oyaw, 0.2 + ui.opitch, wide ? 1.5 : 2.6, wide ? 0.22 : 0, wide ? 0 : 0.16],
+      X = [S.px, 0.385, S.pz, h + 0.32 + ui.oyaw, 0.16 + ui.opitch, wide ? 1.3 : 3.5, wide ? 0.12 : 0, wide ? 0 : 0.48], C = [0, 0.1, 0, 0.45 + ui.oyaw, 0.52 + ui.opitch, wide ? 6.4 : 10.5, 0, 0], cm = [];
     for (i = 0; i < 8; i++) { if (i === 3) { v = A[3] + tbWrap(B[3] - A[3]) * u1; v += tbWrap(X[3] - v) * ux; v += tbWrap(C[3] - v) * u2; } else if (i === 5) { v = Math.exp(Math.log(A[5]) + (Math.log(B[5]) - Math.log(A[5])) * u1); v = Math.exp(Math.log(v) + (Math.log(X[5]) - Math.log(v)) * ux); v = Math.exp(Math.log(v) + (Math.log(C[5]) - Math.log(v)) * u2); } else { v = A[i] + (B[i] - A[i]) * u1; v += (X[i] - v) * ux; v += (C[i] - v) * u2; } cm.push(v); }
     var cam = tbCam({ target: [cm[0], cm[1], cm[2]], yaw: cm[3], pitch: Math.max(0.02, cm[4]), dist: cm[5], ox: cm[6], oy: cm[7] }, a.W, a.H); this.camNow = cam;
     var items = ui.env > 0.35, world = items ? tbSimWorld(S) : { boxes: [], cyls: [] }, blueT = mode === 'auto' && u1 > 0.9 ? 1 : 0;
@@ -225,13 +225,16 @@ class Component extends DCLogic {
     var q = function (s) { return document.querySelector(s); }, root = q('[data-tb-root]'), sim = q('[data-tb-sim]'), stage = q('[data-tb-stage]'), ui = this.ui, i;
     if (!root || !sim || !this.S) return;
     var ih = window.innerHeight || 880, vh = Math.max(560, ih);
-    if (this.vh !== vh) { this.vh = vh; sim.style.height = vh + 'px'; sim.style.marginBottom = -vh + 'px'; var secs = document.querySelectorAll('[data-tb-sec]'); for (i = 0; i < secs.length; i++) if (secs[i].id !== 'get') secs[i].style.minHeight = Math.round(vh * (secs[i].id === 'top' ? 1 : 1.3)) + 'px'; }
+    if (this.vh !== vh) { this.vh = vh; sim.style.height = vh + 'px'; sim.style.marginBottom = -vh + 'px'; }
     // The pill arrives halfway to the second section.
     var pose = q('#pose'), pill = q('[data-tb-pill]'), down = !!pose && pose.getBoundingClientRect().top < (pose.offsetTop - q('#top').offsetTop) / 2;
     if (pill && down !== this.down) { this.down = down; root.classList.toggle('tb-scrolled', down); pill.inert = !down; if (!down && (this.state || {}).copen) this.setState({ copen: false }); }
     this.still = this.props.motion === false || (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
-    var rr = root.getBoundingClientRect(), s = rr.height - ih > 120 ? Math.max(0, -rr.top) / vh : 0, mode = (this.state || {}).mode || 'auto', t = this.still ? 2 : (now - this.t0) / 1000;
-    ui.u1 = tbSm(s, 0.1, 0.8); ui.ux = tbSm(s, 1.4, 2.0); ui.uxo = tbSm(s, 2.6, 3.05); ui.ex = ui.ux * (1 - ui.uxo); ui.u2 = tbSm(s, 2.7, 3.4); ui.env = tbSm(s, 2.95, 3.5);
+    var rr = root.getBoundingClientRect(), s = 0, mode = (this.state || {}).mode || 'auto', t = this.still ? 2 : (now - this.t0) / 1000;
+    // s counts the places the page snaps to (see site.css): 0 the top, 1 kinematics, 2 assemblies, 3 the simulation
+    var y = -rr.top, y0 = 0, rest = ['#pose', '#parts', '#sim'].map(function (id) { return q(id).offsetTop; });
+    if (rr.height - ih > 120 && y > 0) for (i = 0; i < 3; i++) { if (y <= rest[i] || i === 2) { s = i + (y - y0) / (rest[i] - y0); break; } y0 = rest[i]; }
+    ui.u1 = tbSm(s, 0.1, 0.8); ui.ux = tbSm(s, 1.2, 1.8); ui.uxo = tbSm(s, 2.1, 2.5); ui.ex = ui.ux * (1 - ui.uxo); ui.u2 = tbSm(s, 2.2, 2.8); ui.env = tbSm(s, 2.4, 2.9);
     var tw = mode === 'auto' ? Math.max(1 - tbSm(s, 0.3, 0.8), tbSm(ui.ex, 0, 0.45)) : (mode === 'wire' ? 1 : 0), tv = mode === 'voxel' ? 1 : 0, f = Math.min(1, dt * (mode === 'auto' ? 12 : 3.5));
     ui.w += (tw - ui.w) * f; ui.v += (tv - ui.v) * f;
     var dark = Math.max(tbSm(ui.v, 0.3, 0.6), mode === 'auto' ? tbSm(ui.ex, 0.2, 0.45) : 0);
