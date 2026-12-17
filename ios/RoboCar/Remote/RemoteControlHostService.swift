@@ -41,6 +41,7 @@ final class RemoteControlHostService {
         transport.start(role: .robot)
         transport.onMessage = { [weak self] data in
             guard let self, let message = try? self.decoder.decode(RemoteMessage.self, from: data) else { return }
+            RemoteCommsLog.shared.record(message, outgoing: false)
             if message.type == "restartVideo" { self.video.requestKeyframe(); return }
             if message.type == "drive" { self.lastDriveCommandDate = Date() }
             if message.type == "stopDrive" { self.lastDriveCommandDate = nil }
@@ -49,8 +50,15 @@ final class RemoteControlHostService {
                 self?.transport.sessionID == sessionID && self?.transport.isConnected == true
             }
         }
-        transport.onConnected = { [weak self] in self?.replayLatestState() }
+        transport.onConnected = { [weak self, weak transport] in
+            let peer = transport?.connectedPeer
+            RemoteConnectionHistory.shared.connected(to: peer)
+            RemoteCommsLog.shared.note("Connected to \(peer?.name ?? "controller")")
+            self?.replayLatestState()
+        }
         transport.onDisconnected = { [weak self] in
+            RemoteConnectionHistory.shared.disconnected()
+            RemoteCommsLog.shared.note("Disconnected")
             self?.lastDriveCommandDate = nil
             self?.video.reset()
             NLNavigator.shared.stop()
@@ -196,6 +204,7 @@ final class RemoteControlHostService {
         outbound.ts = Date().timeIntervalSince1970
         seq += 1
         guard let data = try? encoder.encode(outbound) else { return }
+        RemoteCommsLog.shared.record(outbound, outgoing: true)
         transport.sendMessage(data)
     }
 

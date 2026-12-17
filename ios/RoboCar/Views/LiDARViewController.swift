@@ -561,13 +561,7 @@ class LiDARViewController: UIViewController {
         guard let scene = view.window?.windowScene else { return }
         PanelWindows.shared.open(.settings, from: scene) { controlPanel }
         #else
-        if let sheet = controlPanel.sheetPresentationController {
-            sheet.detents = [.medium(), .large()]
-            if #available(iOS 16.0, *) {
-                sheet.prefersGrabberVisible = false
-            }
-            sheet.preferredCornerRadius = 20
-        }
+        controlPanel.modalPresentationStyle = .pageSheet
         PanelPresentation.prepare(controlPanel)
         present(controlPanel, animated: true)
         #endif

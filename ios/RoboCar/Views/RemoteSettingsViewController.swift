@@ -48,7 +48,7 @@ final class RemoteControlSettingsViewController: PanelViewController {
             let page = SettingsListController(style: .insetGrouped) { [weak self] in self?.rootSections() ?? [] }
             page.title = "Settings"
             page.navigationItem.largeTitleDisplayMode = .always
-            page.navigationItem.leftBarButtonItem = makeRoleItem()
+            page.navigationItem.leftBarButtonItem = roleMenuItem(current: .controller)
             rootPage = page
             root = page
         }
@@ -185,24 +185,6 @@ final class RemoteControlSettingsViewController: PanelViewController {
 
     private var connectedPeer: RemotePeer? { connected ? RemoteControlIrohSession.shared.connectedPeer : nil }
 
-    private func makeRoleItem() -> UIBarButtonItem {
-        let menu = UIMenu(title: "Use This Device As", children: [
-            UIAction(title: "Controller", image: UIImage(systemName: "gamecontroller"), state: .on) { _ in },
-            UIAction(title: "Brain", image: UIImage(systemName: "cpu")) { _ in requestAppRoleSwitch(.robot) }
-        ])
-        var configuration = UIButton.Configuration.plain()
-        configuration.title = "Controller"
-        configuration.image = UIImage(systemName: "chevron.up.chevron.down")
-        configuration.imagePlacement = .trailing
-        configuration.imagePadding = 4
-        configuration.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 10, weight: .semibold)
-        let button = UIButton(configuration: configuration)
-        button.menu = menu
-        button.showsMenuAsPrimaryAction = true
-        button.accessibilityLabel = "Device role: Controller"
-        return UIBarButtonItem(customView: button)
-    }
-
     private func rootSections() -> [SettingsSection] {
         let peer = connectedPeer
         let robot = SettingsRow(title: peer?.name ?? "No Robot Connected",
@@ -233,40 +215,11 @@ final class RemoteControlSettingsViewController: PanelViewController {
     }
 
     private func deviceSections() -> [SettingsSection] {
-        let peer = connectedPeer
-        let dates = DateFormatter()
-        dates.dateStyle = .medium
-        dates.timeStyle = .none
-        var robots = discoveredHosts.map { host in
-            let last = RemoteConnectionHistory.shared.lastConnected(host.id).map { "Last connected " + Self.relative($0) } ?? "Paired \(dates.string(from: host.pairedAt))"
-            return SettingsRow(title: host.name, subtitle: peer?.id == host.id ? "Connected" : last,
-                               icon: "car.side.fill", color: peer?.id == host.id ? .systemGreen : .systemBlue,
-                               checked: peer?.id == host.id) { [weak self] in self?.client.connect(to: host) }
-        }
-        robots.append(SettingsRow(title: "Pair New Robot…", icon: "qrcode.viewfinder", color: .systemIndigo, tint: true) { [weak self] in
+        pairedDeviceSections(role: .robot, connectedID: connectedPeer?.id, connect: { [weak self] host in self?.client.connect(to: host) }) { [weak self] in
             guard let self else { return }
             self.client.sendStopDrive()
             RemotePairingViewController.show(from: self)
-        })
-        let history = RemoteConnectionHistory.shared.entries.prefix(50).map { entry in
-            SettingsRow(title: entry.name, subtitle: (entry.connected ? "Connected " : "Disconnected ") + Self.relative(entry.date),
-                        icon: entry.connected ? "link" : "link.badge.plus", color: entry.connected ? .systemGreen : .systemGray, selectable: false)
         }
-        var sections = [SettingsSection(header: "Robots", rows: robots,
-                                        footer: discoveredHosts.isEmpty ? "Scan a robot's QR code to pair it." : "Tap a robot to connect to it.")]
-        if history.isEmpty {
-            sections.append(SettingsSection(header: "History", rows: [], footer: "Connections appear here."))
-        } else {
-            sections.append(SettingsSection(header: "History", rows: Array(history)))
-            sections.append(SettingsSection(rows: [SettingsRow(title: "Clear History", destructive: true) { RemoteConnectionHistory.shared.clear() }]))
-        }
-        return sections
-    }
-
-    private static func relative(_ date: Date) -> String {
-        let formatter = RelativeDateTimeFormatter()
-        formatter.unitsStyle = .full
-        return Date().timeIntervalSince(date) < 60 ? "just now" : formatter.localizedString(for: date, relativeTo: Date())
     }
 
     private func showServos() {
@@ -305,83 +258,21 @@ final class RemoteControlSettingsViewController: PanelViewController {
     private static let servosPageTag = 4411
 
     private func makeServosPage() -> UIViewController {
-        let page = ServosPageController()
-        page.title = "Servos"
+        let page = ServoScanPageController(listView: servoListView, statusLabel: servoStatusLabel, rangeField: servoRangeField) { [weak self] in
+            self?.scanServos()
+        }
         page.navigationItem.largeTitleDisplayMode = mode == .servos ? .always : .never
         page.onDisappear = { [weak self] in
             DispatchQueue.main.async { self?.updateServoScreenActive() }
         }
         page.view.tag = Self.servosPageTag
-        page.view.backgroundColor = .systemGroupedBackground
-
-        servoRangeField.placeholder = "IDs, e.g. 1–20"
-        if servoRangeField.text?.isEmpty ?? true { servoRangeField.text = "1-20" }
-        servoRangeField.keyboardType = .numbersAndPunctuation
-        servoRangeField.returnKeyType = .search
-        servoRangeField.clearButtonMode = .whileEditing
-        servoRangeField.font = .systemFont(ofSize: 17)
-        servoRangeField.accessibilityLabel = "Servo IDs to scan"
-        servoRangeField.addAction(UIAction { [weak self] _ in self?.scanServos() }, for: .editingDidEndOnExit)
-        var scanConfiguration = UIButton.Configuration.borderedProminent()
-        scanConfiguration.title = "Scan"
-        scanConfiguration.image = UIImage(systemName: "magnifyingglass")
-        scanConfiguration.imagePadding = 6
-        scanConfiguration.cornerStyle = .capsule
-        let scan = UIButton(configuration: scanConfiguration, primaryAction: UIAction { [weak self] _ in self?.scanServos() })
-        scan.setContentHuggingPriority(.required, for: .horizontal)
-        let row = UIStackView(arrangedSubviews: [servoRangeField, scan])
-        row.spacing = 12
-        row.alignment = .center
-        let card = UIView()
-        card.backgroundColor = .secondarySystemGroupedBackground
-        card.layer.cornerRadius = 26
-        card.layer.cornerCurve = .continuous
-        row.translatesAutoresizingMaskIntoConstraints = false
-        card.addSubview(row)
-        NSLayoutConstraint.activate([
-            row.topAnchor.constraint(equalTo: card.topAnchor, constant: 8),
-            row.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -8),
-            row.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 20),
-            row.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -8),
-            card.heightAnchor.constraint(greaterThanOrEqualToConstant: 52)
-        ])
-        servoStatusLabel.font = .preferredFont(forTextStyle: .footnote)
-        servoStatusLabel.numberOfLines = 0
-        let status = UIStackView(arrangedSubviews: [servoStatusLabel])
-        status.isLayoutMarginsRelativeArrangement = true
-        status.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20)
-        servoListView.removeFromSuperview()
-        let stack = UIStackView(arrangedSubviews: [card, status, servoListView])
-        stack.axis = .vertical
-        stack.spacing = 8
-        stack.setCustomSpacing(20, after: status)
-        let scroll = UIScrollView()
-        scroll.alwaysBounceVertical = true
-        scroll.keyboardDismissMode = .interactive
-        scroll.translatesAutoresizingMaskIntoConstraints = false
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        scroll.addSubview(stack)
-        page.view.addSubview(scroll)
-        NSLayoutConstraint.activate([
-            scroll.topAnchor.constraint(equalTo: page.view.topAnchor),
-            scroll.bottomAnchor.constraint(equalTo: page.view.keyboardLayoutGuide.topAnchor),
-            scroll.leadingAnchor.constraint(equalTo: page.view.leadingAnchor),
-            scroll.trailingAnchor.constraint(equalTo: page.view.trailingAnchor),
-            stack.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: 12),
-            stack.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -24),
-            stack.leadingAnchor.constraint(equalTo: scroll.frameLayoutGuide.leadingAnchor, constant: 16),
-            stack.trailingAnchor.constraint(equalTo: scroll.frameLayoutGuide.trailingAnchor, constant: -16)
-        ])
         return page
     }
 
     /// Accepts "1-20", "1–20", "1 20" or a single ID.
     private func scanServos() {
         view.endEditing(true)
-        let numbers = (servoRangeField.text ?? "").split(whereSeparator: { !$0.isNumber }).compactMap { UInt8($0) }
-        let from = numbers.first ?? 1
-        let to = max(numbers.count > 1 ? numbers[1] : from, from)
-        servoRangeField.text = from == to ? "\(from)" : "\(from)-\(to)"
+        let (from, to) = ServoScanPageController.range(in: servoRangeField)
         guard connected else {
             setServoStatus("Connect to a robot to scan", error: true)
             return
@@ -397,6 +288,30 @@ final class RemoteControlSettingsViewController: PanelViewController {
 
 // MARK: - Settings list
 
+/// A small pull-down in the corner of Settings that switches what this device is.
+func roleMenuItem(current: RoboCarAppRole) -> UIBarButtonItem {
+    let controller = current == .controller
+    let menu = UIMenu(title: "Use This Device As", children: [
+        UIAction(title: "Controller", image: UIImage(systemName: "gamecontroller"), state: controller ? .on : .off) { _ in
+            if !controller { requestAppRoleSwitch(.controller) }
+        },
+        UIAction(title: "Brain", image: UIImage(systemName: "cpu"), state: controller ? .off : .on) { _ in
+            if controller { requestAppRoleSwitch(.robot) }
+        }
+    ])
+    var configuration = UIButton.Configuration.plain()
+    configuration.title = controller ? "Controller" : "Brain"
+    configuration.image = UIImage(systemName: "chevron.up.chevron.down")
+    configuration.imagePlacement = .trailing
+    configuration.imagePadding = 4
+    configuration.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 10, weight: .semibold)
+    let button = UIButton(configuration: configuration)
+    button.menu = menu
+    button.showsMenuAsPrimaryAction = true
+    button.accessibilityLabel = "Device role: " + (controller ? "Controller" : "Brain")
+    return UIBarButtonItem(customView: button)
+}
+
 struct SettingsRow {
     var title: String
     var subtitle: String?
@@ -408,6 +323,12 @@ struct SettingsRow {
     var destructive = false
     var selectable = true
     var action: (() -> Void)?
+    /// Shown dimmed and not tappable, like an unavailable Settings action.
+    var disabled = false
+    /// Swipe action, such as Forget for a paired device.
+    var swipe: (title: String, action: () -> Void)?
+    /// An editable field shown across the row, kept by its owner so typing survives reloads.
+    var field: UITextField?
 
     init(title: String, subtitle: String? = nil, detail: String? = nil, icon: String? = nil, color: UIColor = .systemGray,
          checked: Bool = false, tint: Bool = false, destructive: Bool = false, selectable: Bool = true, action: (() -> Void)? = nil) {
@@ -421,6 +342,11 @@ struct SettingsRow {
         self.destructive = destructive
         self.selectable = selectable && action != nil
         self.action = action
+    }
+
+    init(field: UITextField, icon: String? = nil, color: UIColor = .systemGray) {
+        self.init(title: "", icon: icon, color: color)
+        self.field = field
     }
 }
 
@@ -445,6 +371,7 @@ final class SettingsListController: UITableViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: "row")
+        tableView.keyboardDismissMode = .interactive
         reload()
     }
 
@@ -467,6 +394,30 @@ final class SettingsListController: UITableViewController {
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let row = sections[indexPath.section].rows[indexPath.row]
         let cell = tableView.dequeueReusableCell(withIdentifier: "row", for: indexPath)
+        cell.contentView.subviews.filter { $0 is UITextField }.forEach { $0.removeFromSuperview() }
+        if let field = row.field {
+            var content = UIListContentConfiguration.cell()
+            if let icon = row.icon {
+                content.image = Self.tile(icon, color: row.color)
+                content.imageToTextPadding = 14
+            }
+            content.text = " "
+            cell.contentConfiguration = content
+            field.removeFromSuperview()
+            field.translatesAutoresizingMaskIntoConstraints = false
+            cell.contentView.addSubview(field)
+            field.alpha = field.isEnabled ? 1 : 0.5
+            NSLayoutConstraint.activate([
+                field.leadingAnchor.constraint(equalTo: cell.contentView.layoutMarginsGuide.leadingAnchor, constant: row.icon == nil ? 0 : 44),
+                field.trailingAnchor.constraint(equalTo: cell.contentView.layoutMarginsGuide.trailingAnchor),
+                field.topAnchor.constraint(equalTo: cell.contentView.topAnchor),
+                field.bottomAnchor.constraint(equalTo: cell.contentView.bottomAnchor),
+                field.heightAnchor.constraint(greaterThanOrEqualToConstant: 44)
+            ])
+            cell.accessoryType = .none
+            cell.selectionStyle = .none
+            return cell
+        }
         var content = row.subtitle == nil ? UIListContentConfiguration.valueCell() : UIListContentConfiguration.subtitleCell()
         content.text = row.title
         content.secondaryText = row.subtitle ?? row.detail
@@ -476,7 +427,8 @@ final class SettingsListController: UITableViewController {
             content.imageProperties.cornerRadius = 7
             content.imageToTextPadding = 14
         }
-        if row.destructive { content.textProperties.color = .systemRed; content.textProperties.alignment = .center }
+        if row.disabled { content.textProperties.color = .tertiaryLabel }
+        else if row.destructive { content.textProperties.color = .systemRed; content.textProperties.alignment = .center }
         else if row.tint { content.textProperties.color = .tintColor }
         cell.contentConfiguration = content
         cell.accessoryType = row.checked ? .checkmark : (row.selectable && !row.tint && !row.destructive ? .disclosureIndicator : .none)
@@ -487,6 +439,14 @@ final class SettingsListController: UITableViewController {
 
     override func tableView(_ tableView: UITableView, shouldHighlightRowAt indexPath: IndexPath) -> Bool {
         sections[indexPath.section].rows[indexPath.row].selectable
+    }
+
+    override func tableView(_ tableView: UITableView, trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath) -> UISwipeActionsConfiguration? {
+        guard let swipe = sections[indexPath.section].rows[indexPath.row].swipe else { return nil }
+        return UISwipeActionsConfiguration(actions: [UIContextualAction(style: .destructive, title: swipe.title) { _, _, done in
+            swipe.action()
+            done(true)
+        }])
     }
 
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
@@ -515,18 +475,183 @@ final class SettingsListController: UITableViewController {
     }
 }
 
-private final class ServosPageController: UIViewController {
+/// Paired devices of one role with a way to pair more, then recent connections.
+func pairedDeviceSections(role: RemotePeerRole, connectedID: String?, connect: ((RemotePeer) -> Void)?, disconnect: (() -> Void)? = nil,
+                          pairNew: @escaping () -> Void) -> [SettingsSection] {
+    let dates = DateFormatter()
+    dates.dateStyle = .medium
+    dates.timeStyle = .none
+    let peers = RemoteControlIrohSession.shared.store?.peers.filter { $0.role == role } ?? []
+    let noun = role == .robot ? "robot" : "controller"
+    var rows = peers.map { peer in
+        let connected = connectedID == peer.id
+        let last = RemoteConnectionHistory.shared.lastConnected(peer.id).map { "Last connected " + relativeDate($0) } ?? "Paired \(dates.string(from: peer.pairedAt))"
+        var row = SettingsRow(title: peer.name, subtitle: connected ? "Connected" : last,
+                              icon: role == .robot ? "car.side.fill" : "iphone", color: connected ? .systemGreen : .systemBlue,
+                              checked: connected, action: connect.map { connect in { connect(peer) } })
+        row.swipe = ("Forget", { try? RemoteControlIrohSession.shared.removePeer(peer.id) })
+        return row
+    }
+    if connectedID != nil, let disconnect {
+        rows.append(SettingsRow(title: "Disconnect", icon: "xmark", color: .systemRed, tint: true, action: disconnect))
+    }
+    rows.append(SettingsRow(title: role == .robot ? "Pair New Robot…" : "Pair New Controller…", icon: "qrcode.viewfinder", color: .systemIndigo,
+                            tint: true, action: pairNew))
+    let footer = peers.isEmpty
+        ? (role == .robot ? "Scan a robot's QR code to pair it." : "Show this device's QR code to a controller to pair it.")
+        : (connect == nil ? "Swipe a \(noun) to forget it." : "Tap a \(noun) to connect to it, or swipe to forget it.")
+    var sections = [SettingsSection(header: role == .robot ? "Robots" : "Controllers", rows: rows, footer: footer)]
+    let history = RemoteConnectionHistory.shared.entries.prefix(50).map { entry in
+        SettingsRow(title: entry.name, subtitle: (entry.connected ? "Connected " : "Disconnected ") + relativeDate(entry.date),
+                    icon: entry.connected ? "link" : "link.badge.plus", color: entry.connected ? .systemGreen : .systemGray)
+    }
+    if history.isEmpty {
+        sections.append(SettingsSection(header: "History", rows: [], footer: "Connections appear here."))
+    } else {
+        sections.append(SettingsSection(header: "History", rows: Array(history)))
+        sections.append(SettingsSection(rows: [SettingsRow(title: "Clear History", destructive: true) { RemoteConnectionHistory.shared.clear() }]))
+    }
+    return sections
+}
+
+func relativeDate(_ date: Date) -> String {
+    let formatter = RelativeDateTimeFormatter()
+    formatter.unitsStyle = .full
+    return Date().timeIntervalSince(date) < 60 ? "just now" : formatter.localizedString(for: date, relativeTo: Date())
+}
+
+/// Scan an ID range, optionally switch torque for every found servo, and control each servo below.
+final class ServoScanPageController: UIViewController {
     var onDisappear: (() -> Void)?
+    private let listView: ServoControlListView
+    private let statusLabel: UILabel
+    private let rangeField: UITextField
+    private let scan: () -> Void
+    private let torque: ((Bool) -> Void)?
+
+    init(listView: ServoControlListView, statusLabel: UILabel, rangeField: UITextField, torque: ((Bool) -> Void)? = nil, scan: @escaping () -> Void) {
+        self.listView = listView
+        self.statusLabel = statusLabel
+        self.rangeField = rangeField
+        self.torque = torque
+        self.scan = scan
+        super.init(nibName: nil, bundle: nil)
+        title = "Servos"
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    /// Reads "1-20", "1–20", "1 20" or a single ID, and tidies the field to match.
+    static func range(in field: UITextField) -> (UInt8, UInt8) {
+        let numbers = (field.text ?? "").split(whereSeparator: { !$0.isNumber }).compactMap { UInt8($0) }
+        let from = numbers.first ?? 1
+        let to = max(numbers.count > 1 ? numbers[1] : from, from)
+        field.text = from == to ? "\(from)" : "\(from)-\(to)"
+        return (from, to)
+    }
+
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
         onDisappear?()
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .systemGroupedBackground
+        rangeField.placeholder = "IDs, e.g. 1–20"
+        if rangeField.text?.isEmpty ?? true { rangeField.text = "1-20" }
+        rangeField.keyboardType = .numbersAndPunctuation
+        rangeField.returnKeyType = .search
+        rangeField.clearButtonMode = .whileEditing
+        rangeField.font = .systemFont(ofSize: 17)
+        rangeField.textColor = .label
+        rangeField.backgroundColor = .clear
+        rangeField.textAlignment = .natural
+        rangeField.accessibilityLabel = "Servo IDs to scan"
+        rangeField.addAction(UIAction { [weak self] _ in self?.scan() }, for: .editingDidEndOnExit)
+        var scanConfiguration = UIButton.Configuration.borderedProminent()
+        scanConfiguration.title = "Scan"
+        scanConfiguration.image = UIImage(systemName: "magnifyingglass")
+        scanConfiguration.imagePadding = 6
+        scanConfiguration.cornerStyle = .capsule
+        let scanButton = UIButton(configuration: scanConfiguration, primaryAction: UIAction { [weak self] _ in self?.scan() })
+        scanButton.setContentHuggingPriority(.required, for: .horizontal)
+        rangeField.removeFromSuperview()
+        let row = UIStackView(arrangedSubviews: [rangeField, scanButton])
+        row.spacing = 12
+        row.alignment = .center
+        var arranged: [UIView] = [card(row, leading: 20)]
+        statusLabel.font = .preferredFont(forTextStyle: .footnote)
+        statusLabel.numberOfLines = 0
+        statusLabel.textAlignment = .natural
+        statusLabel.removeFromSuperview()
+        let status = UIStackView(arrangedSubviews: [statusLabel])
+        status.isLayoutMarginsRelativeArrangement = true
+        status.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20)
+        arranged.append(status)
+        if let torque {
+            func button(_ title: String, _ symbol: String, _ on: Bool) -> UIButton {
+                var configuration = UIButton.Configuration.gray()
+                configuration.title = title
+                configuration.image = UIImage(systemName: symbol)
+                configuration.imagePadding = 6
+                configuration.cornerStyle = .capsule
+                configuration.baseForegroundColor = on ? .systemGreen : .systemRed
+                return UIButton(configuration: configuration, primaryAction: UIAction { _ in torque(on) })
+            }
+            let torqueRow = UIStackView(arrangedSubviews: [button("Torque On", "bolt.fill", true), button("Torque Off", "bolt.slash", false)])
+            torqueRow.spacing = 10
+            torqueRow.distribution = .fillEqually
+            arranged.append(card(torqueRow, leading: 8))
+        }
+        listView.removeFromSuperview()
+        arranged.append(listView)
+        let stack = UIStackView(arrangedSubviews: arranged)
+        stack.axis = .vertical
+        stack.spacing = 8
+        stack.setCustomSpacing(16, after: status)
+        if arranged.count > 3 { stack.setCustomSpacing(20, after: arranged[2]) }
+        let scroll = UIScrollView()
+        scroll.alwaysBounceVertical = true
+        scroll.keyboardDismissMode = .interactive
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        scroll.addSubview(stack)
+        view.addSubview(scroll)
+        NSLayoutConstraint.activate([
+            scroll.topAnchor.constraint(equalTo: view.topAnchor),
+            scroll.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor),
+            scroll.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            scroll.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            stack.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: 12),
+            stack.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -24),
+            stack.leadingAnchor.constraint(equalTo: scroll.frameLayoutGuide.leadingAnchor, constant: 16),
+            stack.trailingAnchor.constraint(equalTo: scroll.frameLayoutGuide.trailingAnchor, constant: -16)
+        ])
+    }
+
+    private func card(_ content: UIView, leading: CGFloat) -> UIView {
+        let card = UIView()
+        card.backgroundColor = .secondarySystemGroupedBackground
+        card.layer.cornerRadius = 26
+        card.layer.cornerCurve = .continuous
+        content.translatesAutoresizingMaskIntoConstraints = false
+        card.addSubview(content)
+        NSLayoutConstraint.activate([
+            content.topAnchor.constraint(equalTo: card.topAnchor, constant: 8),
+            content.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -8),
+            content.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: leading),
+            content.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -8),
+            card.heightAnchor.constraint(greaterThanOrEqualToConstant: 52)
+        ])
+        return card
     }
 }
 
 // MARK: - Communication log
 
 /// Messages to and from the robot, newest first.
-private final class CommsLogController: UITableViewController {
+final class CommsLogController: UITableViewController {
     private var showsTelemetry = false
     private var entries: [RemoteCommsLog.Entry] = []
     private static let time: DateFormatter = {
