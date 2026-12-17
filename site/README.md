@@ -21,7 +21,7 @@ People join the mailing list by ordering from the cart.
 
 ## The cart
 
-The + on a hardware card adds to a cart kept in the browser (`public/js/cart.js`) in the chosen colour. Order scrolls down to those cards. Prices are set in `src/items.ts`; the tests check that `js/app.js` shows the same ones.
+The + on a hardware card adds to a cart kept in the browser (`public/js/cart.js`) in the chosen colour. The Order now button scrolls down to those cards. Prices are set in `src/items.ts`; the tests check that `js/app.js` shows the same ones.
 
 1. `POST /api/cart` checks the lines, stores the order in D1 and sends the buyer to Stripe Checkout, which handles Apple Pay, cards and the US shipping address.
 2. When they come back, the Worker asks Stripe whether it was paid. The cron job does the same for buyers who closed the tab, so there's no webhook to set up.

@@ -232,7 +232,7 @@ class Component extends DCLogic {
     var rest = ih - 68, p = tbSm(y, 0, Math.min(ih * 0.4, 320)), dock = b.top <= rest + (this.docking ? 28 : 16); this.docking = dock;
     this.dock = this.dock == null || this.still ? +dock : Math.max(0, Math.min(1, this.dock + (dock ? dt : -dt) / 0.35));
     var d = tbSm(this.dock, 0, 1), mix = function (hero, low, shop) { var v = hero + (low - hero) * p; return v + (shop - v) * d; };
-    var w = mix(a.width, 161, 69), x = mix(a.left, (vw - 161) / 2, b.left), top = mix(a.top, rest, b.top), still = d === 1 || (p === 0 && d === 0), dx = x, dy = top - (ih - 68 + 8 * d);
+    var w = mix(a.width, 185, 69), x = mix(a.left, (vw - 185) / 2, b.left), top = mix(a.top, rest, b.top), still = d === 1 || (p === 0 && d === 0), dx = x, dy = top - (ih - 68 + 8 * d);
     if (still) { var o = pill.parentNode.parentNode.getBoundingClientRect(); dx = x - o.left; dy = top - o.top; } // at rest in the page, it scrolls with it
     var key = [still, p.toFixed(4), d.toFixed(4), w.toFixed(1), dx.toFixed(1), dy.toFixed(1)].join();
     if (key !== this.pillKey) { this.pillKey = key; var st = pill.style; st.position = still ? 'absolute' : 'fixed'; st.top = still ? '0' : 'auto'; st.bottom = still ? 'auto' : '16px';
