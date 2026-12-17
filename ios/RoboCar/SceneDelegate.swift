@@ -147,8 +147,8 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         guard currentRole == .robot else { return }
         // Auto-connect BLE if not already connected
         ESP32BLEManager.shared.autoConnect()
-        // Resume voice listening if permissions were previously granted
-        VoiceAssistantManager.shared.startIfPermitted()
+        // Resume voice listening if it was on
+        VoiceAssistantManager.shared.resumeIfEnabled()
         RemoteControlHostService.shared.start()
     }
 

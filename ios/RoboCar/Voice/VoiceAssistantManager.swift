@@ -35,6 +35,9 @@ class VoiceAssistantManager {
     
     /// Whether the assistant is currently active
     var isActive: Bool { speechRecognition.isActive }
+
+    /// Whether the user has turned voice mode on since launch. The microphone never starts without it.
+    private var isEnabled = false
     
     private init() {
         setupCallbacks()
@@ -60,8 +63,9 @@ class VoiceAssistantManager {
         }
         
         tts.onFinishedSpeaking = { [weak self] in
-            // Resume listening after TTS finishes
-            self?.speechRecognition.startListening()
+            // Resume listening after TTS finishes. Other features speak too, so only while voice mode is on.
+            guard let self, self.isEnabled else { return }
+            self.speechRecognition.startListening()
         }
     }
     
@@ -71,6 +75,7 @@ class VoiceAssistantManager {
     func requestPermissionsAndStart(completion: @escaping (Bool) -> Void) {
         speechRecognition.requestPermissions { [weak self] granted in
             if granted {
+                self?.isEnabled = true
                 self?.speechRecognition.startListening()
             }
             completion(granted)
@@ -90,6 +95,7 @@ class VoiceAssistantManager {
     func start() {
         speechRecognition.requestPermissions { [weak self] granted in
             if granted {
+                self?.isEnabled = true
                 self?.speechRecognition.startListening()
             } else {
                 self?.onError?("Microphone or speech recognition permission denied.")
@@ -97,9 +103,9 @@ class VoiceAssistantManager {
         }
     }
     
-    /// Start listening only if permissions are already granted (no prompts).
-    /// Suitable for automatic resume on foreground.
-    func startIfPermitted() {
+    /// Resume listening on foreground if the user had voice mode on and permissions are still granted (no prompts).
+    func resumeIfEnabled() {
+        guard isEnabled else { return }
         let micOK = AVAudioApplication.shared.recordPermission == .granted
         let speechOK = SFSpeechRecognizer.authorizationStatus() == .authorized
         guard micOK && speechOK else { return }
@@ -109,6 +115,7 @@ class VoiceAssistantManager {
     
     /// Stop the voice assistant
     func stop() {
+        isEnabled = false
         tts.stop()
         speechRecognition.stopListening()
     }

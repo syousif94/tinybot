@@ -35,6 +35,7 @@ class LiDARViewController: UIViewController {
 
     private let joystickView = JoystickView()
     private let joystickButton = UIButton(type: .system)
+    private let modelButton = UIButton(type: .system)
     private static let joystickSize: CGFloat = 132
     private static let joystickDefaultsKey = "Brain.showsJoystick"
     private var showsJoystick = UserDefaults.standard.bool(forKey: LiDARViewController.joystickDefaultsKey)
@@ -184,6 +185,7 @@ class LiDARViewController: UIViewController {
         setupNavigateButton()
         setupFollowButton()
         setupJoystick()
+        setupModelButton()
         setupBottomControlBar()
         updateJoystickVisibility()
         setupMeshProcessor()
@@ -209,8 +211,6 @@ class LiDARViewController: UIViewController {
         super.viewDidAppear(animated)
         // Auto-connect to ESP32 on launch
         ESP32BLEManager.shared.autoConnect()
-        // Auto-start voice assistant if permissions already granted
-        voiceAssistant.startIfPermitted()
     }
     
     override func viewWillDisappear(_ animated: Bool) {
@@ -223,6 +223,7 @@ class LiDARViewController: UIViewController {
         arView.session.pause()
         displayLink?.invalidate()
         RemoteControlHostService.shared.stop()
+        voiceAssistant.stop()
     }
     
     override func viewDidLayoutSubviews() {
@@ -461,7 +462,6 @@ class LiDARViewController: UIViewController {
         
         // Added to the bottom glass control bar in setupBottomControlBar()
         NSLayoutConstraint.activate([
-            settingsButton.widthAnchor.constraint(equalToConstant: 44),
             settingsButton.heightAnchor.constraint(equalToConstant: 44)
         ])
     }
@@ -499,7 +499,6 @@ class LiDARViewController: UIViewController {
         // micButton is placed in the bottom glass control bar in setupBottomControlBar().
         // The voiceStatusLabel's vertical anchor is also set there (above the bar).
         NSLayoutConstraint.activate([
-            micButton.widthAnchor.constraint(equalToConstant: 44),
             micButton.heightAnchor.constraint(equalToConstant: 44),
             
             voiceStatusCentered,
@@ -577,7 +576,33 @@ class LiDARViewController: UIViewController {
         voiceAssistant.toggle()
     }
     
+    private func setupModelButton() {
+        modelButton.translatesAutoresizingMaskIntoConstraints = false
+        let config = UIImage.SymbolConfiguration(pointSize: 22, weight: .medium)
+        modelButton.setImage(UIImage(systemName: "cube", withConfiguration: config), for: .normal)
+        modelButton.tintColor = .white
+        modelButton.backgroundColor = UIColor(white: 0.2, alpha: 0.9)
+        modelButton.layer.cornerRadius = 22
+        modelButton.accessibilityLabel = "3D Model"
+        modelButton.toolTip = "3D Model"
+        modelButton.addTarget(self, action: #selector(modelButtonTapped), for: .touchUpInside)
+        modelButton.heightAnchor.constraint(equalToConstant: 44).isActive = true
+    }
+
+    @objc private func modelButtonTapped() {
+        stopHeldJoystick()
+        #if targetEnvironment(macCatalyst)
+        guard let scene = view.window?.windowScene else { return }
+        PanelWindows.shared.open(.model, from: scene) { RobotModelViewController(motors: .local()) }
+        #else
+        let editor = RobotModelViewController(motors: .local())
+        PanelPresentation.preparePush(editor)
+        present(editor, animated: true)
+        #endif
+    }
+
     @objc private func settingsButtonTapped() {
+        stopHeldJoystick()
         let controlPanel = ControlPanelViewController()
         controlPanel.onPairDevices = { [weak self, weak controlPanel] in
             guard let controlPanel else { return }
@@ -880,9 +905,7 @@ class LiDARViewController: UIViewController {
         
         // Both buttons are placed in the bottom glass control bar in setupBottomControlBar().
         NSLayoutConstraint.activate([
-            navigateButton.widthAnchor.constraint(equalToConstant: 44),
             navigateButton.heightAnchor.constraint(equalToConstant: 44),
-            clearWaypointsButton.widthAnchor.constraint(equalToConstant: 44),
             clearWaypointsButton.heightAnchor.constraint(equalToConstant: 44),
         ])
     }
@@ -906,7 +929,6 @@ class LiDARViewController: UIViewController {
         
         // Added to the bottom glass control bar in setupBottomControlBar()
         NSLayoutConstraint.activate([
-            followButton.widthAnchor.constraint(equalToConstant: 44),
             followButton.heightAnchor.constraint(equalToConstant: 44),
         ])
     }
@@ -928,6 +950,7 @@ class LiDARViewController: UIViewController {
         let stack = UIStackView(arrangedSubviews: [
             micButton,
             joystickButton,
+            modelButton,
             settingsButton,
             followButton,
             navigateButton,
@@ -936,7 +959,14 @@ class LiDARViewController: UIViewController {
         stack.translatesAutoresizingMaskIntoConstraints = false
         stack.axis = .horizontal
         stack.alignment = .center
+        // Every button showing at once is slightly too wide for a phone, so they give way equally.
+        stack.distribution = .fillEqually
         stack.spacing = 8
+        for button in stack.arrangedSubviews {
+            let width = button.widthAnchor.constraint(equalToConstant: 44)
+            width.priority = .init(999)
+            width.isActive = true
+        }
 
         container.contentView.addSubview(stack)
         view.addSubview(container)
@@ -961,7 +991,7 @@ class LiDARViewController: UIViewController {
     private func setupJoystick() {
         joystickButton.translatesAutoresizingMaskIntoConstraints = false
         let config = UIImage.SymbolConfiguration(pointSize: 22, weight: .medium)
-        joystickButton.setImage(UIImage(systemName: "l.joystick.fill", withConfiguration: config), for: .normal)
+        joystickButton.setImage(UIImage(systemName: "gamecontroller.fill", withConfiguration: config), for: .normal)
         joystickButton.tintColor = .white
         joystickButton.layer.cornerRadius = 22
         joystickButton.accessibilityLabel = "Joystick"
@@ -986,7 +1016,6 @@ class LiDARViewController: UIViewController {
         view.addSubview(joystickView)
 
         NSLayoutConstraint.activate([
-            joystickButton.widthAnchor.constraint(equalToConstant: 44),
             joystickButton.heightAnchor.constraint(equalToConstant: 44),
             joystickView.widthAnchor.constraint(equalToConstant: Self.joystickSize),
             joystickView.heightAnchor.constraint(equalToConstant: Self.joystickSize)
@@ -1028,10 +1057,15 @@ class LiDARViewController: UIViewController {
 
         let barWidth = bottomControlsBar.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize).width
         let joystickMinX = view.bounds.width - 12 - insets.right - Self.joystickSize
-        let beside = 12 + insets.left + barWidth + 12 <= joystickMinX
+        let beside = 12 + insets.left + barWidth + 8 <= joystickMinX
         guard beside != joystickBesideControls.isActive || beside == joystickAboveControls.isActive else { return }
         (beside ? joystickAboveControls : joystickBesideControls).isActive = false
         (beside ? joystickBesideControls : joystickAboveControls).isActive = true
+    }
+
+    /// The board keeps the last power, so a panel opening over a held joystick stops the car.
+    private func stopHeldJoystick() {
+        if joystickView.isTouching { ESP32BLEManager.shared.stopAll() }
     }
 
     /// Taking the joystick takes over from anything else that is driving.

@@ -36,7 +36,7 @@ class JoystickView: UIView {
     private var knobOffset: CGPoint = .zero
     
     /// Whether the user is currently touching
-    private var isTouching = false
+    private(set) var isTouching = false
     
     /// Feedback generator
     private let impactFeedback = UIImpactFeedbackGenerator(style: .light)
