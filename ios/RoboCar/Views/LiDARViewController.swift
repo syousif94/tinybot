@@ -35,7 +35,9 @@ class LiDARViewController: UIViewController {
 
     private let joystickView = JoystickView()
     private let joystickButton = UIButton(type: .system)
-    private let joystickCloseButton = UIButton(type: .system)
+    private let bottomControlsStack = UIStackView()
+    private var barButtonWidths: [NSLayoutConstraint] = []
+    private static let activeColor = UIColor(red: 0.3, green: 0.65, blue: 1.0, alpha: 1)
     private let modelButton = UIButton(type: .system)
     /// Every bar icon is drawn on the same canvas, so the titles under them line up.
     private static let barIconSize = CGSize(width: 30, height: 24)
@@ -559,7 +561,7 @@ class LiDARViewController: UIViewController {
             micButton.layer.removeAllAnimations()
             
         case .listening:
-            micButton.configuration = Self.barButtonConfiguration("Voice", image: Self.barIcon("mic.fill"), color: UIColor(red: 0.3, green: 0.65, blue: 1.0, alpha: 1))
+            micButton.configuration = Self.barButtonConfiguration("Voice", image: Self.barIcon("mic.fill"), color: Self.activeColor)
             voiceStatusLabel.text = "Say \"iPhone\"…"
             voiceStatusLabel.textColor = .white
             voiceStatusLabel.alpha = 1
@@ -965,15 +967,18 @@ class LiDARViewController: UIViewController {
         container.layer.borderColor = UIColor.white.withAlphaComponent(0.18).cgColor
         bottomControlsBar = container
 
-        let stack = UIStackView(arrangedSubviews: [
-            settingsButton,
-            micButton,
+        let stack = bottomControlsStack
+        for button in [
+            settingsButton!,
+            micButton!,
             modelButton,
-            followButton,
-            navigateButton,
-            clearWaypointsButton,
+            followButton!,
+            navigateButton!,
+            clearWaypointsButton!,
             joystickButton
-        ])
+        ] {
+            stack.addArrangedSubview(button)
+        }
         stack.translatesAutoresizingMaskIntoConstraints = false
         stack.axis = .horizontal
         stack.alignment = .center
@@ -984,6 +989,7 @@ class LiDARViewController: UIViewController {
             let width = button.widthAnchor.constraint(equalToConstant: 54)
             width.priority = .init(900)
             width.isActive = true
+            barButtonWidths.append(width)
             guard button !== settingsButton else { continue }
             let equal = button.widthAnchor.constraint(equalTo: settingsButton.widthAnchor)
             equal.priority = .init(800)
@@ -1016,9 +1022,6 @@ class LiDARViewController: UIViewController {
 
     private func setupJoystick() {
         joystickButton.translatesAutoresizingMaskIntoConstraints = false
-        joystickButton.configuration = Self.barButtonConfiguration("Joystick", image: Self.joystickIcon, color: .white)
-        joystickButton.accessibilityLabel = "Show Joystick"
-        joystickButton.toolTip = "Show Joystick"
         joystickButton.addTarget(self, action: #selector(joystickButtonTapped), for: .touchUpInside)
 
         joystickView.translatesAutoresizingMaskIntoConstraints = false
@@ -1038,23 +1041,10 @@ class LiDARViewController: UIViewController {
         joystickView.onRelease = { ESP32BLEManager.shared.stopAll() }
         view.addSubview(joystickView)
 
-        let closeSymbol = UIImage.SymbolConfiguration(pointSize: 22, weight: .medium)
-            .applying(UIImage.SymbolConfiguration(paletteColors: [.white, UIColor(white: 0.3, alpha: 1)]))
-        joystickCloseButton.setImage(UIImage(systemName: "xmark.circle.fill", withConfiguration: closeSymbol), for: .normal)
-        joystickCloseButton.translatesAutoresizingMaskIntoConstraints = false
-        joystickCloseButton.accessibilityLabel = "Hide Joystick"
-        joystickCloseButton.toolTip = "Hide Joystick"
-        joystickCloseButton.addTarget(self, action: #selector(joystickButtonTapped), for: .touchUpInside)
-        view.addSubview(joystickCloseButton)
-
         gridMapView.onHasRouteChanged = { [weak self] in self?.animateJoystickVisibility() }
 
         NSLayoutConstraint.activate([
             joystickButton.heightAnchor.constraint(equalToConstant: 44),
-            joystickCloseButton.widthAnchor.constraint(equalToConstant: 40),
-            joystickCloseButton.heightAnchor.constraint(equalToConstant: 40),
-            joystickCloseButton.centerXAnchor.constraint(equalTo: joystickView.trailingAnchor, constant: -8),
-            joystickCloseButton.centerYAnchor.constraint(equalTo: joystickView.topAnchor, constant: 8),
             joystickView.widthAnchor.constraint(equalToConstant: Self.joystickSize),
             joystickView.heightAnchor.constraint(equalToConstant: Self.joystickSize)
         ])
@@ -1083,8 +1073,13 @@ class LiDARViewController: UIViewController {
         joystickView.alpha = visible ? 1 : 0
         joystickView.isUserInteractionEnabled = visible
         joystickView.accessibilityElementsHidden = !visible
-        joystickCloseButton.alpha = visible ? 1 : 0
-        let hidesButton = visible || !gridMapView.routeWaypoints.isEmpty
+        joystickButton.configuration = Self.barButtonConfiguration("Joystick", image: Self.joystickIcon, color: visible ? Self.activeColor : .white)
+        joystickButton.accessibilityLabel = visible ? "Hide Joystick" : "Show Joystick"
+        joystickButton.toolTip = joystickButton.accessibilityLabel
+        // The bar tightens so that the joystick fits beside it on a phone. 3D Model, the longest title, keeps its width.
+        bottomControlsStack.spacing = visible ? 1 : 6
+        for width in barButtonWidths where width.firstItem !== modelButton { width.constant = visible ? 48 : 54 }
+        let hidesButton = !gridMapView.routeWaypoints.isEmpty
         if joystickButton.isHidden != hidesButton { joystickButton.isHidden = hidesButton }
         (visible ? controlsCentered : controlsLeading).isActive = false
         (visible ? controlsLeading : controlsCentered).isActive = true
