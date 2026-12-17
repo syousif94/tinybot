@@ -30,6 +30,23 @@ class LiDARViewController: UIViewController {
     private var clearWaypointsButton: UIButton!
     /// Bottom glass container grouping the overlay action buttons
     private var bottomControlsBar: UIVisualEffectView!
+
+    // MARK: - Drive joystick
+
+    private let joystickView = JoystickView()
+    private let joystickButton = UIButton(type: .system)
+    private static let joystickSize: CGFloat = 132
+    private static let joystickDefaultsKey = "Brain.showsJoystick"
+    private var showsJoystick = UserDefaults.standard.bool(forKey: LiDARViewController.joystickDefaultsKey)
+    private lazy var joystickTrailing = joystickView.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -12)
+    private lazy var joystickBesideControls = joystickView.bottomAnchor.constraint(equalTo: bottomControlsBar.bottomAnchor)
+    private lazy var joystickAboveControls = joystickView.bottomAnchor.constraint(equalTo: bottomControlsBar.topAnchor, constant: -12)
+    /// The control bar is centered, and moves to the leading edge while the joystick is shown.
+    private lazy var controlsCentered = bottomControlsBar.centerXAnchor.constraint(equalTo: view.centerXAnchor)
+    private lazy var controlsLeading = bottomControlsBar.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 12)
+    /// Keeps the voice status text clear of the joystick.
+    private lazy var voiceStatusBesideJoystick = voiceStatusLabel.trailingAnchor.constraint(lessThanOrEqualTo: joystickView.leadingAnchor, constant: -8)
+
     // MARK: - Voice Assistant
     
     private let voiceAssistant = VoiceAssistantManager.shared
@@ -166,7 +183,9 @@ class LiDARViewController: UIViewController {
         setupPersonBoundingBoxOverlay()
         setupNavigateButton()
         setupFollowButton()
+        setupJoystick()
         setupBottomControlBar()
+        updateJoystickVisibility()
         setupMeshProcessor()
         setupObstacleDetector()
         setupNavigationController()
@@ -206,6 +225,11 @@ class LiDARViewController: UIViewController {
         RemoteControlHostService.shared.stop()
     }
     
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        updateJoystickPlacement()
+    }
+
     override var prefersStatusBarHidden: Bool { true }
     override var prefersHomeIndicatorAutoHidden: Bool { true }
     
@@ -468,13 +492,18 @@ class LiDARViewController: UIViewController {
         
         view.addSubview(voiceStatusLabel)
         
+        // Gives way when the joystick takes the trailing side.
+        let voiceStatusCentered = voiceStatusLabel.centerXAnchor.constraint(equalTo: view.centerXAnchor)
+        voiceStatusCentered.priority = .defaultHigh
+
         // micButton is placed in the bottom glass control bar in setupBottomControlBar().
         // The voiceStatusLabel's vertical anchor is also set there (above the bar).
         NSLayoutConstraint.activate([
             micButton.widthAnchor.constraint(equalToConstant: 44),
             micButton.heightAnchor.constraint(equalToConstant: 44),
             
-            voiceStatusLabel.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            voiceStatusCentered,
+            voiceStatusLabel.leadingAnchor.constraint(greaterThanOrEqualTo: view.leadingAnchor, constant: 12),
             voiceStatusLabel.widthAnchor.constraint(lessThanOrEqualToConstant: 280)
         ])
     }
@@ -898,6 +927,7 @@ class LiDARViewController: UIViewController {
 
         let stack = UIStackView(arrangedSubviews: [
             micButton,
+            joystickButton,
             settingsButton,
             followButton,
             navigateButton,
@@ -917,7 +947,6 @@ class LiDARViewController: UIViewController {
             stack.leadingAnchor.constraint(equalTo: container.contentView.leadingAnchor, constant: 12),
             stack.trailingAnchor.constraint(equalTo: container.contentView.trailingAnchor, constant: -12),
 
-            container.centerXAnchor.constraint(equalTo: view.centerXAnchor),
             container.leadingAnchor.constraint(greaterThanOrEqualTo: view.leadingAnchor, constant: 12),
             container.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor, constant: -12),
             container.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -12),
@@ -927,6 +956,92 @@ class LiDARViewController: UIViewController {
         ])
     }
     
+    // MARK: - Manual drive
+
+    private func setupJoystick() {
+        joystickButton.translatesAutoresizingMaskIntoConstraints = false
+        let config = UIImage.SymbolConfiguration(pointSize: 22, weight: .medium)
+        joystickButton.setImage(UIImage(systemName: "l.joystick.fill", withConfiguration: config), for: .normal)
+        joystickButton.tintColor = .white
+        joystickButton.layer.cornerRadius = 22
+        joystickButton.accessibilityLabel = "Joystick"
+        joystickButton.toolTip = "Joystick"
+        joystickButton.addTarget(self, action: #selector(joystickButtonTapped), for: .touchUpInside)
+
+        joystickView.translatesAutoresizingMaskIntoConstraints = false
+        joystickView.backgroundColor = UIColor.black.withAlphaComponent(0.35)
+        joystickView.layer.cornerRadius = Self.joystickSize / 2
+        joystickView.clipsToBounds = true
+        joystickView.isAccessibilityElement = true
+        joystickView.accessibilityLabel = "Drive Joystick"
+        joystickView.onTouchStateChanged = { [weak self] touching in
+            if touching { self?.stopAutonomousDriving() }
+        }
+        joystickView.onMove = { [weak self] x, y in
+            // A finger can still be down after the joystick is switched off or a panel opens.
+            guard let self, self.showsJoystick, self.presentedViewController == nil else { return }
+            ESP32BLEManager.shared.drive(x: x, y: y)
+        }
+        joystickView.onRelease = { ESP32BLEManager.shared.stopAll() }
+        view.addSubview(joystickView)
+
+        NSLayoutConstraint.activate([
+            joystickButton.widthAnchor.constraint(equalToConstant: 44),
+            joystickButton.heightAnchor.constraint(equalToConstant: 44),
+            joystickView.widthAnchor.constraint(equalToConstant: Self.joystickSize),
+            joystickView.heightAnchor.constraint(equalToConstant: Self.joystickSize)
+        ])
+    }
+
+    @objc private func joystickButtonTapped() {
+        showsJoystick.toggle()
+        UserDefaults.standard.set(showsJoystick, forKey: Self.joystickDefaultsKey)
+        if !showsJoystick { ESP32BLEManager.shared.stopAll() }
+        view.layoutIfNeeded()
+        UIView.animate(withDuration: 0.25, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
+            self.updateJoystickVisibility()
+            self.view.layoutIfNeeded()
+        }
+    }
+
+    private func updateJoystickVisibility() {
+        joystickView.alpha = showsJoystick ? 1 : 0
+        joystickView.isUserInteractionEnabled = showsJoystick
+        joystickView.accessibilityElementsHidden = !showsJoystick
+        joystickButton.backgroundColor = showsJoystick
+            ? UIColor(red: 0.2, green: 0.6, blue: 1.0, alpha: 0.9)
+            : UIColor(white: 0.2, alpha: 0.9)
+        joystickButton.accessibilityValue = showsJoystick ? "On" : "Off"
+        (showsJoystick ? controlsCentered : controlsLeading).isActive = false
+        (showsJoystick ? controlsLeading : controlsCentered).isActive = true
+        joystickTrailing.isActive = true
+        voiceStatusBesideJoystick.isActive = showsJoystick
+        updateJoystickPlacement()
+    }
+
+    /// Same spot as on the controller: the bottom right corner beside the control bar, or above the bar where its buttons leave no room.
+    private func updateJoystickPlacement() {
+        // Upright, a side safe area only guards the camera at the top, so only a wide screen keeps clear of it.
+        let insets = view.bounds.width > view.bounds.height ? view.safeAreaInsets : .zero
+        if controlsLeading.constant != 12 + insets.left { controlsLeading.constant = 12 + insets.left }
+        if joystickTrailing.constant != -12 - insets.right { joystickTrailing.constant = -12 - insets.right }
+
+        let barWidth = bottomControlsBar.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize).width
+        let joystickMinX = view.bounds.width - 12 - insets.right - Self.joystickSize
+        let beside = 12 + insets.left + barWidth + 12 <= joystickMinX
+        guard beside != joystickBesideControls.isActive || beside == joystickAboveControls.isActive else { return }
+        (beside ? joystickAboveControls : joystickBesideControls).isActive = false
+        (beside ? joystickBesideControls : joystickAboveControls).isActive = true
+    }
+
+    /// Taking the joystick takes over from anything else that is driving.
+    private func stopAutonomousDriving() {
+        if NLNavigator.shared.isRunning { NLNavigator.shared.stop() }
+        if ExplorationController.shared.isExploring { ExplorationController.shared.stopExploration() }
+        followButtonTapped()
+        if isRouteActive || pathNavigator.state != .idle { stopRoute() }
+    }
+
     @objc private func followButtonTapped() {
         // Cancel-only button: hidden while idle (unless a voice-follow is pending).
         if pendingFollow != nil {
