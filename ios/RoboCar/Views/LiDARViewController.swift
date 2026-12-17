@@ -37,24 +37,33 @@ class LiDARViewController: UIViewController {
     private let joystickButton = UIButton(type: .system)
     private let joystickCloseButton = UIButton(type: .system)
     private let modelButton = UIButton(type: .system)
-    /// Four triangles pointing up, down, left and right.
-    private static let joystickIcon = UIGraphicsImageRenderer(size: CGSize(width: 34, height: 34)).image { context in
-        for turn in 0..<4 {
-            context.cgContext.saveGState()
-            context.cgContext.translateBy(x: 17, y: 17)
-            context.cgContext.rotate(by: CGFloat(turn) * .pi / 2)
-            let triangle = UIBezierPath()
-            triangle.move(to: CGPoint(x: 0, y: -15))
-            triangle.addLine(to: CGPoint(x: 5, y: -8))
-            triangle.addLine(to: CGPoint(x: -5, y: -8))
-            triangle.close()
-            triangle.lineWidth = 1.5
-            triangle.lineJoinStyle = .round
-            triangle.fill()
-            triangle.stroke()
-            context.cgContext.restoreGState()
-        }
+    /// Every bar icon is drawn on the same canvas, so the titles under them line up.
+    private static let barIconSize = CGSize(width: 30, height: 24)
+    /// A joystick from the side: a ball on a stick, standing on a flat line.
+    private static let joystickIcon = UIGraphicsImageRenderer(size: barIconSize).image { _ in
+        UIBezierPath(ovalIn: CGRect(x: 10, y: 1, width: 10, height: 10)).fill()
+        UIBezierPath(rect: CGRect(x: 13.75, y: 10, width: 2.5, height: 11)).fill()
+        UIBezierPath(roundedRect: CGRect(x: 5, y: 20, width: 20, height: 2.5), cornerRadius: 1.25).fill()
     }.withRenderingMode(.alwaysTemplate)
+
+    private static func barIcon(_ systemName: String) -> UIImage {
+        let symbol = UIImage(systemName: systemName, withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .medium))!
+        return UIGraphicsImageRenderer(size: barIconSize).image { _ in
+            symbol.draw(at: CGPoint(x: (barIconSize.width - symbol.size.width) / 2, y: (barIconSize.height - symbol.size.height) / 2))
+        }.withRenderingMode(.alwaysTemplate)
+    }
+
+    private static func barButtonConfiguration(_ title: String, image: UIImage, color: UIColor) -> UIButton.Configuration {
+        var configuration = UIButton.Configuration.plain()
+        configuration.attributedTitle = AttributedString(title, attributes: AttributeContainer([.font: UIFont.systemFont(ofSize: 10, weight: .medium)]))
+        configuration.image = image
+        configuration.imagePlacement = .top
+        configuration.imagePadding = 3
+        configuration.contentInsets = .zero
+        configuration.baseForegroundColor = color
+        configuration.titleLineBreakMode = .byClipping
+        return configuration
+    }
     private static let joystickSize: CGFloat = 132
     private static let joystickDefaultsKey = "Brain.showsJoystick"
     private var showsJoystick = UserDefaults.standard.bool(forKey: LiDARViewController.joystickDefaultsKey)
@@ -472,11 +481,7 @@ class LiDARViewController: UIViewController {
         settingsButton = UIButton(type: .system)
         settingsButton.translatesAutoresizingMaskIntoConstraints = false
         
-        let config = UIImage.SymbolConfiguration(pointSize: 22, weight: .medium)
-        settingsButton.setImage(UIImage(systemName: "gear", withConfiguration: config), for: .normal)
-        settingsButton.tintColor = .white
-        settingsButton.backgroundColor = UIColor(white: 0.2, alpha: 0.9)
-        settingsButton.layer.cornerRadius = 22
+        settingsButton.configuration = Self.barButtonConfiguration("Settings", image: Self.barIcon("gear"), color: .white)
         settingsButton.addTarget(self, action: #selector(settingsButtonTapped), for: .touchUpInside)
         
         // Added to the bottom glass control bar in setupBottomControlBar()
@@ -489,11 +494,7 @@ class LiDARViewController: UIViewController {
         micButton = UIButton(type: .system)
         micButton.translatesAutoresizingMaskIntoConstraints = false
         
-        let config = UIImage.SymbolConfiguration(pointSize: 22, weight: .medium)
-        micButton.setImage(UIImage(systemName: "mic.fill", withConfiguration: config), for: .normal)
-        micButton.tintColor = .white
-        micButton.backgroundColor = UIColor(white: 0.2, alpha: 0.9)
-        micButton.layer.cornerRadius = 22
+        micButton.configuration = Self.barButtonConfiguration("Voice", image: Self.barIcon("mic.fill"), color: .white)
         micButton.addTarget(self, action: #selector(micButtonTapped), for: .touchUpInside)
         
         // Voice status label (shows above the bottom control bar)
@@ -550,28 +551,21 @@ class LiDARViewController: UIViewController {
     }
     
     private func updateMicUI(status: SpeechRecognitionManager.ListeningStatus) {
-        let config = UIImage.SymbolConfiguration(pointSize: 22, weight: .medium)
         
         switch status {
         case .idle:
-            micButton.setImage(UIImage(systemName: "mic.fill", withConfiguration: config), for: .normal)
-            micButton.tintColor = .white
-            micButton.backgroundColor = UIColor(white: 0.2, alpha: 0.9)
+            micButton.configuration = Self.barButtonConfiguration("Voice", image: Self.barIcon("mic.fill"), color: .white)
             voiceStatusLabel.alpha = 0
             micButton.layer.removeAllAnimations()
             
         case .listening:
-            micButton.setImage(UIImage(systemName: "mic.fill", withConfiguration: config), for: .normal)
-            micButton.tintColor = .white
-            micButton.backgroundColor = UIColor(red: 0.2, green: 0.6, blue: 1.0, alpha: 0.9)
+            micButton.configuration = Self.barButtonConfiguration("Voice", image: Self.barIcon("mic.fill"), color: UIColor(red: 0.3, green: 0.65, blue: 1.0, alpha: 1))
             voiceStatusLabel.text = "Say \"iPhone\"…"
             voiceStatusLabel.textColor = .white
             voiceStatusLabel.alpha = 1
             
         case .capturing:
-            micButton.setImage(UIImage(systemName: "waveform", withConfiguration: config), for: .normal)
-            micButton.tintColor = .white
-            micButton.backgroundColor = UIColor(red: 0.1, green: 0.8, blue: 0.3, alpha: 0.9)
+            micButton.configuration = Self.barButtonConfiguration("Voice", image: Self.barIcon("waveform"), color: UIColor(red: 0.3, green: 0.9, blue: 0.45, alpha: 1))
             voiceStatusLabel.textColor = UIColor(red: 0.3, green: 1.0, blue: 0.5, alpha: 1)
             voiceStatusLabel.alpha = 1
             // Pulse animation
@@ -580,9 +574,7 @@ class LiDARViewController: UIViewController {
             }
             
         case .processing:
-            micButton.setImage(UIImage(systemName: "brain", withConfiguration: config), for: .normal)
-            micButton.tintColor = .white
-            micButton.backgroundColor = UIColor(red: 0.6, green: 0.3, blue: 1.0, alpha: 0.9)
+            micButton.configuration = Self.barButtonConfiguration("Voice", image: Self.barIcon("brain"), color: UIColor(red: 0.75, green: 0.55, blue: 1.0, alpha: 1))
             voiceStatusLabel.text = "Thinking…"
             voiceStatusLabel.textColor = UIColor(red: 0.7, green: 0.5, blue: 1.0, alpha: 1)
             voiceStatusLabel.alpha = 1
@@ -597,11 +589,7 @@ class LiDARViewController: UIViewController {
     
     private func setupModelButton() {
         modelButton.translatesAutoresizingMaskIntoConstraints = false
-        let config = UIImage.SymbolConfiguration(pointSize: 22, weight: .medium)
-        modelButton.setImage(UIImage(systemName: "cube", withConfiguration: config), for: .normal)
-        modelButton.tintColor = .white
-        modelButton.backgroundColor = UIColor(white: 0.2, alpha: 0.9)
-        modelButton.layer.cornerRadius = 22
+        modelButton.configuration = Self.barButtonConfiguration("3D Model", image: Self.barIcon("cube"), color: .white)
         modelButton.accessibilityLabel = "3D Model"
         modelButton.toolTip = "3D Model"
         modelButton.addTarget(self, action: #selector(modelButtonTapped), for: .touchUpInside)
@@ -932,7 +920,7 @@ class LiDARViewController: UIViewController {
         configuration.image = UIImage(systemName: systemImage)
         configuration.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 14, weight: .bold)
         configuration.imagePadding = 5
-        configuration.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 12)
+        configuration.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 10, bottom: 0, trailing: 10)
         configuration.baseForegroundColor = .white
         configuration.titleLineBreakMode = .byTruncatingTail
         return configuration
@@ -952,11 +940,7 @@ class LiDARViewController: UIViewController {
         followButton = UIButton(type: .system)
         followButton.translatesAutoresizingMaskIntoConstraints = false
         
-        let config = UIImage.SymbolConfiguration(pointSize: 22, weight: .medium)
-        followButton.setImage(UIImage(systemName: "xmark.circle.fill", withConfiguration: config), for: .normal)
-        followButton.tintColor = .systemRed
-        followButton.backgroundColor = UIColor(white: 0.2, alpha: 0.9)
-        followButton.layer.cornerRadius = 22
+        followButton.configuration = Self.barButtonConfiguration("Cancel", image: Self.barIcon("xmark.circle.fill"), color: .systemRed)
         followButton.addTarget(self, action: #selector(followButtonTapped), for: .touchUpInside)
         // Only visible while actively scanning/following; tapping cancels.
         followButton.isHidden = true
@@ -993,15 +977,16 @@ class LiDARViewController: UIViewController {
         stack.translatesAutoresizingMaskIntoConstraints = false
         stack.axis = .horizontal
         stack.alignment = .center
-        stack.spacing = 8
-        // On a narrow phone the icons give way, equally, before the titles do.
+        stack.spacing = 6
+        // Beside the route buttons the others narrow, but not below their titles.
         for button in [settingsButton!, micButton!, modelButton, followButton!, joystickButton] {
-            let width = button.widthAnchor.constraint(equalToConstant: 44)
-            width.priority = .init(999)
+            button.setContentCompressionResistancePriority(.init(999), for: .horizontal)
+            let width = button.widthAnchor.constraint(equalToConstant: 54)
+            width.priority = .init(900)
             width.isActive = true
             guard button !== settingsButton else { continue }
             let equal = button.widthAnchor.constraint(equalTo: settingsButton.widthAnchor)
-            equal.priority = .init(998)
+            equal.priority = .init(800)
             equal.isActive = true
         }
         for button in [navigateButton!, clearWaypointsButton!] {
@@ -1031,10 +1016,7 @@ class LiDARViewController: UIViewController {
 
     private func setupJoystick() {
         joystickButton.translatesAutoresizingMaskIntoConstraints = false
-        joystickButton.setImage(Self.joystickIcon, for: .normal)
-        joystickButton.tintColor = .white
-        joystickButton.backgroundColor = UIColor(white: 0.2, alpha: 0.9)
-        joystickButton.layer.cornerRadius = 22
+        joystickButton.configuration = Self.barButtonConfiguration("Joystick", image: Self.joystickIcon, color: .white)
         joystickButton.accessibilityLabel = "Show Joystick"
         joystickButton.toolTip = "Show Joystick"
         joystickButton.addTarget(self, action: #selector(joystickButtonTapped), for: .touchUpInside)
@@ -1154,9 +1136,7 @@ class LiDARViewController: UIViewController {
     private func updateFollowButtonAppearance(isFollowing: Bool) {
         // The button doubles as the cancel control: shown (red ✕) only while a
         // scan/follow is active, hidden otherwise.
-        let config = UIImage.SymbolConfiguration(pointSize: 22, weight: .medium)
-        followButton.setImage(UIImage(systemName: "xmark.circle.fill", withConfiguration: config), for: .normal)
-        followButton.tintColor = .systemRed
+        followButton.configuration = Self.barButtonConfiguration("Cancel", image: Self.barIcon("xmark.circle.fill"), color: .systemRed)
         followButton.isHidden = !isFollowing
     }
     
