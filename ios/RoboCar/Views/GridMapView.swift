@@ -77,7 +77,12 @@ class GridMapView: UIView, UIGestureRecognizerDelegate {
     var pathTargetPoint: (x: Float, y: Float)?
     
     /// Multi-point route waypoints in world coordinates (ordered)
-    var routeWaypoints: [(x: Float, y: Float)] = []
+    var routeWaypoints: [(x: Float, y: Float)] = [] {
+        didSet { if oldValue.isEmpty != routeWaypoints.isEmpty { onHasRouteChanged?() } }
+    }
+
+    /// Called when the first waypoint is added or the last one goes away
+    var onHasRouteChanged: (() -> Void)?
     
     /// Planned paths between consecutive route waypoints (for preview)
     /// Index i holds the path from waypoint[i] to waypoint[i+1] (index 0 = device → WP1)

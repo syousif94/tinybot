@@ -35,7 +35,26 @@ class LiDARViewController: UIViewController {
 
     private let joystickView = JoystickView()
     private let joystickButton = UIButton(type: .system)
+    private let joystickCloseButton = UIButton(type: .system)
     private let modelButton = UIButton(type: .system)
+    /// Four triangles pointing up, down, left and right.
+    private static let joystickIcon = UIGraphicsImageRenderer(size: CGSize(width: 34, height: 34)).image { context in
+        for turn in 0..<4 {
+            context.cgContext.saveGState()
+            context.cgContext.translateBy(x: 17, y: 17)
+            context.cgContext.rotate(by: CGFloat(turn) * .pi / 2)
+            let triangle = UIBezierPath()
+            triangle.move(to: CGPoint(x: 0, y: -15))
+            triangle.addLine(to: CGPoint(x: 5, y: -8))
+            triangle.addLine(to: CGPoint(x: -5, y: -8))
+            triangle.close()
+            triangle.lineWidth = 1.5
+            triangle.lineJoinStyle = .round
+            triangle.fill()
+            triangle.stroke()
+            context.cgContext.restoreGState()
+        }
+    }.withRenderingMode(.alwaysTemplate)
     private static let joystickSize: CGFloat = 132
     private static let joystickDefaultsKey = "Brain.showsJoystick"
     private var showsJoystick = UserDefaults.standard.bool(forKey: LiDARViewController.joystickDefaultsKey)
@@ -884,9 +903,7 @@ class LiDARViewController: UIViewController {
     private func setupNavigateButton() {
         navigateButton = UIButton(type: .system)
         navigateButton.translatesAutoresizingMaskIntoConstraints = false
-        let navConfig = UIImage.SymbolConfiguration(pointSize: 18, weight: .bold)
-        navigateButton.setImage(UIImage(systemName: "play.fill", withConfiguration: navConfig), for: .normal)
-        navigateButton.tintColor = .white
+        navigateButton.configuration = Self.routeButtonConfiguration("Start", systemImage: "play.fill")
         navigateButton.backgroundColor = UIColor(red: 0.1, green: 0.75, blue: 0.3, alpha: 0.9)
         navigateButton.layer.cornerRadius = 22
         navigateButton.addTarget(self, action: #selector(navigateButtonTapped), for: .touchUpInside)
@@ -895,9 +912,8 @@ class LiDARViewController: UIViewController {
         // Clear waypoints button
         clearWaypointsButton = UIButton(type: .system)
         clearWaypointsButton.translatesAutoresizingMaskIntoConstraints = false
-        let clearConfig = UIImage.SymbolConfiguration(pointSize: 18, weight: .bold)
-        clearWaypointsButton.setImage(UIImage(systemName: "stop.fill", withConfiguration: clearConfig), for: .normal)
-        clearWaypointsButton.tintColor = .white
+        clearWaypointsButton.configuration = Self.routeButtonConfiguration("Clear", systemImage: "trash.fill")
+        clearWaypointsButton.accessibilityLabel = "Clear Waypoints"
         clearWaypointsButton.backgroundColor = UIColor(white: 0.35, alpha: 0.9)
         clearWaypointsButton.layer.cornerRadius = 22
         clearWaypointsButton.addTarget(self, action: #selector(clearWaypointsButtonTapped), for: .touchUpInside)
@@ -910,6 +926,24 @@ class LiDARViewController: UIViewController {
         ])
     }
     
+    private static func routeButtonConfiguration(_ title: String, systemImage: String) -> UIButton.Configuration {
+        var configuration = UIButton.Configuration.plain()
+        configuration.attributedTitle = AttributedString(title, attributes: AttributeContainer([.font: UIFont.systemFont(ofSize: 16, weight: .semibold)]))
+        configuration.image = UIImage(systemName: systemImage)
+        configuration.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 14, weight: .bold)
+        configuration.imagePadding = 5
+        configuration.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 12)
+        configuration.baseForegroundColor = .white
+        configuration.titleLineBreakMode = .byTruncatingTail
+        return configuration
+    }
+
+    private func showNavigateButton(_ title: String, systemImage: String, color: UIColor) {
+        navigateButton.configuration = Self.routeButtonConfiguration(title, systemImage: systemImage)
+        navigateButton.backgroundColor = color
+        navigateButton.isHidden = false
+    }
+
     @objc private func clearWaypointsButtonTapped() {
         clearRoute()
     }
@@ -948,24 +982,31 @@ class LiDARViewController: UIViewController {
         bottomControlsBar = container
 
         let stack = UIStackView(arrangedSubviews: [
-            micButton,
-            joystickButton,
-            modelButton,
             settingsButton,
+            micButton,
+            modelButton,
             followButton,
             navigateButton,
-            clearWaypointsButton
+            clearWaypointsButton,
+            joystickButton
         ])
         stack.translatesAutoresizingMaskIntoConstraints = false
         stack.axis = .horizontal
         stack.alignment = .center
-        // Every button showing at once is slightly too wide for a phone, so they give way equally.
-        stack.distribution = .fillEqually
         stack.spacing = 8
-        for button in stack.arrangedSubviews {
+        // On a narrow phone the icons give way, equally, before the titles do.
+        for button in [settingsButton!, micButton!, modelButton, followButton!, joystickButton] {
             let width = button.widthAnchor.constraint(equalToConstant: 44)
             width.priority = .init(999)
             width.isActive = true
+            guard button !== settingsButton else { continue }
+            let equal = button.widthAnchor.constraint(equalTo: settingsButton.widthAnchor)
+            equal.priority = .init(998)
+            equal.isActive = true
+        }
+        for button in [navigateButton!, clearWaypointsButton!] {
+            button.setContentCompressionResistancePriority(.required, for: .horizontal)
+            button.setContentHuggingPriority(.required, for: .horizontal)
         }
 
         container.contentView.addSubview(stack)
@@ -990,12 +1031,12 @@ class LiDARViewController: UIViewController {
 
     private func setupJoystick() {
         joystickButton.translatesAutoresizingMaskIntoConstraints = false
-        let config = UIImage.SymbolConfiguration(pointSize: 22, weight: .medium)
-        joystickButton.setImage(UIImage(systemName: "gamecontroller.fill", withConfiguration: config), for: .normal)
+        joystickButton.setImage(Self.joystickIcon, for: .normal)
         joystickButton.tintColor = .white
+        joystickButton.backgroundColor = UIColor(white: 0.2, alpha: 0.9)
         joystickButton.layer.cornerRadius = 22
-        joystickButton.accessibilityLabel = "Joystick"
-        joystickButton.toolTip = "Joystick"
+        joystickButton.accessibilityLabel = "Show Joystick"
+        joystickButton.toolTip = "Show Joystick"
         joystickButton.addTarget(self, action: #selector(joystickButtonTapped), for: .touchUpInside)
 
         joystickView.translatesAutoresizingMaskIntoConstraints = false
@@ -1009,14 +1050,29 @@ class LiDARViewController: UIViewController {
         }
         joystickView.onMove = { [weak self] x, y in
             // A finger can still be down after the joystick is switched off or a panel opens.
-            guard let self, self.showsJoystick, self.presentedViewController == nil else { return }
+            guard let self, self.isJoystickVisible, self.presentedViewController == nil else { return }
             ESP32BLEManager.shared.drive(x: x, y: y)
         }
         joystickView.onRelease = { ESP32BLEManager.shared.stopAll() }
         view.addSubview(joystickView)
 
+        let closeSymbol = UIImage.SymbolConfiguration(pointSize: 22, weight: .medium)
+            .applying(UIImage.SymbolConfiguration(paletteColors: [.white, UIColor(white: 0.3, alpha: 1)]))
+        joystickCloseButton.setImage(UIImage(systemName: "xmark.circle.fill", withConfiguration: closeSymbol), for: .normal)
+        joystickCloseButton.translatesAutoresizingMaskIntoConstraints = false
+        joystickCloseButton.accessibilityLabel = "Hide Joystick"
+        joystickCloseButton.toolTip = "Hide Joystick"
+        joystickCloseButton.addTarget(self, action: #selector(joystickButtonTapped), for: .touchUpInside)
+        view.addSubview(joystickCloseButton)
+
+        gridMapView.onHasRouteChanged = { [weak self] in self?.animateJoystickVisibility() }
+
         NSLayoutConstraint.activate([
             joystickButton.heightAnchor.constraint(equalToConstant: 44),
+            joystickCloseButton.widthAnchor.constraint(equalToConstant: 40),
+            joystickCloseButton.heightAnchor.constraint(equalToConstant: 40),
+            joystickCloseButton.centerXAnchor.constraint(equalTo: joystickView.trailingAnchor, constant: -8),
+            joystickCloseButton.centerYAnchor.constraint(equalTo: joystickView.topAnchor, constant: 8),
             joystickView.widthAnchor.constraint(equalToConstant: Self.joystickSize),
             joystickView.heightAnchor.constraint(equalToConstant: Self.joystickSize)
         ])
@@ -1025,7 +1081,11 @@ class LiDARViewController: UIViewController {
     @objc private func joystickButtonTapped() {
         showsJoystick.toggle()
         UserDefaults.standard.set(showsJoystick, forKey: Self.joystickDefaultsKey)
-        if !showsJoystick { ESP32BLEManager.shared.stopAll() }
+        animateJoystickVisibility()
+    }
+
+    private func animateJoystickVisibility() {
+        if !isJoystickVisible { stopHeldJoystick() }
         view.layoutIfNeeded()
         UIView.animate(withDuration: 0.25, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
             self.updateJoystickVisibility()
@@ -1033,18 +1093,21 @@ class LiDARViewController: UIViewController {
         }
     }
 
+    /// Waypoints put the joystick away until they are cleared.
+    private var isJoystickVisible: Bool { showsJoystick && gridMapView.routeWaypoints.isEmpty }
+
     private func updateJoystickVisibility() {
-        joystickView.alpha = showsJoystick ? 1 : 0
-        joystickView.isUserInteractionEnabled = showsJoystick
-        joystickView.accessibilityElementsHidden = !showsJoystick
-        joystickButton.backgroundColor = showsJoystick
-            ? UIColor(red: 0.2, green: 0.6, blue: 1.0, alpha: 0.9)
-            : UIColor(white: 0.2, alpha: 0.9)
-        joystickButton.accessibilityValue = showsJoystick ? "On" : "Off"
-        (showsJoystick ? controlsCentered : controlsLeading).isActive = false
-        (showsJoystick ? controlsLeading : controlsCentered).isActive = true
+        let visible = isJoystickVisible
+        joystickView.alpha = visible ? 1 : 0
+        joystickView.isUserInteractionEnabled = visible
+        joystickView.accessibilityElementsHidden = !visible
+        joystickCloseButton.alpha = visible ? 1 : 0
+        let hidesButton = visible || !gridMapView.routeWaypoints.isEmpty
+        if joystickButton.isHidden != hidesButton { joystickButton.isHidden = hidesButton }
+        (visible ? controlsCentered : controlsLeading).isActive = false
+        (visible ? controlsLeading : controlsCentered).isActive = true
         joystickTrailing.isActive = true
-        voiceStatusBesideJoystick.isActive = showsJoystick
+        voiceStatusBesideJoystick.isActive = visible
         updateJoystickPlacement()
     }
 
@@ -1812,21 +1875,14 @@ class LiDARViewController: UIViewController {
     
     /// Update the navigate button state for route mode
     private func updateNavigateButtonForRouteState() {
-        let cfg = UIImage.SymbolConfiguration(pointSize: 18, weight: .bold)
         if isRouteActive {
-            navigateButton.setImage(UIImage(systemName: "stop.fill", withConfiguration: cfg), for: .normal)
-            navigateButton.backgroundColor = UIColor(red: 0.9, green: 0.2, blue: 0.2, alpha: 0.9)
-            navigateButton.isHidden = false
+            showNavigateButton("Stop", systemImage: "stop.fill", color: UIColor(red: 0.9, green: 0.2, blue: 0.2, alpha: 0.9))
             clearWaypointsButton.isHidden = true
         } else if isRoutePaused {
-            navigateButton.setImage(UIImage(systemName: "play.fill", withConfiguration: cfg), for: .normal)
-            navigateButton.backgroundColor = UIColor(red: 0.2, green: 0.7, blue: 1.0, alpha: 0.9)
-            navigateButton.isHidden = false
+            showNavigateButton("Resume", systemImage: "play.fill", color: UIColor(red: 0.2, green: 0.7, blue: 1.0, alpha: 0.9))
             clearWaypointsButton.isHidden = false
         } else if !gridMapView.routeWaypoints.isEmpty {
-            navigateButton.setImage(UIImage(systemName: "play.fill", withConfiguration: cfg), for: .normal)
-            navigateButton.backgroundColor = UIColor(red: 0.1, green: 0.75, blue: 0.3, alpha: 0.9)
-            navigateButton.isHidden = false
+            showNavigateButton("Start", systemImage: "play.fill", color: UIColor(red: 0.1, green: 0.75, blue: 0.3, alpha: 0.9))
             clearWaypointsButton.isHidden = false
         } else {
             navigateButton.isHidden = true
@@ -1937,7 +1993,6 @@ class LiDARViewController: UIViewController {
     }
     
     private func updateNavigateButtonForState(_ state: NavigationState) {
-        let cfg = UIImage.SymbolConfiguration(pointSize: 18, weight: .bold)
         // If a route is active, use route-specific button states
         if isRouteActive || isRoutePaused || !gridMapView.routeWaypoints.isEmpty {
             updateNavigateButtonForRouteState()
@@ -1945,13 +2000,9 @@ class LiDARViewController: UIViewController {
             if isRouteActive {
                 switch state {
                 case .navigating:
-                    navigateButton.setImage(UIImage(systemName: "stop.fill", withConfiguration: cfg), for: .normal)
-                    navigateButton.backgroundColor = UIColor(red: 0.9, green: 0.2, blue: 0.2, alpha: 0.9)
-                    navigateButton.isHidden = false
+                    showNavigateButton("Stop", systemImage: "stop.fill", color: UIColor(red: 0.9, green: 0.2, blue: 0.2, alpha: 0.9))
                 case .paused:
-                    navigateButton.setImage(UIImage(systemName: "stop.fill", withConfiguration: cfg), for: .normal)
-                    navigateButton.backgroundColor = UIColor(red: 0.9, green: 0.6, blue: 0.1, alpha: 0.9)
-                    navigateButton.isHidden = false
+                    showNavigateButton("Stop", systemImage: "stop.fill", color: UIColor(red: 0.9, green: 0.6, blue: 0.1, alpha: 0.9))
                 default:
                     break
                 }
@@ -1962,24 +2013,16 @@ class LiDARViewController: UIViewController {
         switch state {
         case .idle:
             if gridMapView.pathTargetPoint != nil && !plannedPath.isEmpty {
-                navigateButton.setImage(UIImage(systemName: "play.fill", withConfiguration: cfg), for: .normal)
-                navigateButton.backgroundColor = UIColor(red: 0.1, green: 0.75, blue: 0.3, alpha: 0.9)
-                navigateButton.isHidden = false
+                showNavigateButton("Start", systemImage: "play.fill", color: UIColor(red: 0.1, green: 0.75, blue: 0.3, alpha: 0.9))
             } else {
                 navigateButton.isHidden = true
             }
         case .navigating:
-            navigateButton.setImage(UIImage(systemName: "stop.fill", withConfiguration: cfg), for: .normal)
-            navigateButton.backgroundColor = UIColor(red: 0.9, green: 0.2, blue: 0.2, alpha: 0.9)
-            navigateButton.isHidden = false
+            showNavigateButton("Stop", systemImage: "stop.fill", color: UIColor(red: 0.9, green: 0.2, blue: 0.2, alpha: 0.9))
         case .paused:
-            navigateButton.setImage(UIImage(systemName: "play.fill", withConfiguration: cfg), for: .normal)
-            navigateButton.backgroundColor = UIColor(red: 0.9, green: 0.6, blue: 0.1, alpha: 0.9)
-            navigateButton.isHidden = false
+            showNavigateButton("Stop", systemImage: "stop.fill", color: UIColor(red: 0.9, green: 0.6, blue: 0.1, alpha: 0.9))
         case .arrived:
-            navigateButton.setImage(UIImage(systemName: "checkmark", withConfiguration: cfg), for: .normal)
-            navigateButton.backgroundColor = UIColor(red: 0.1, green: 0.8, blue: 0.3, alpha: 0.9)
-            navigateButton.isHidden = false
+            showNavigateButton("Arrived", systemImage: "checkmark", color: UIColor(red: 0.1, green: 0.8, blue: 0.3, alpha: 0.9))
             // Auto-hide after a delay
             DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
                 guard self?.pathNavigator.state == .arrived else { return }
@@ -2227,9 +2270,7 @@ class LiDARViewController: UIViewController {
                 } else {
                     print("[Path] ✅ Path found: \(path.count) waypoints, \(densePath.count) mesh points")
                     // Show navigate button
-                    self.navigateButton.setTitle("Navigate", for: .normal)
-                    self.navigateButton.backgroundColor = UIColor(red: 0.1, green: 0.6, blue: 1.0, alpha: 0.9)
-                    self.navigateButton.isHidden = false
+                    self.showNavigateButton("Start", systemImage: "play.fill", color: UIColor(red: 0.1, green: 0.6, blue: 1.0, alpha: 0.9))
                     // Ack server command with success
                     if reason == "server" {
                         TelemetryService.shared.logNavCommandAck(
