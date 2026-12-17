@@ -154,8 +154,6 @@ final class RobotModelViewController: PanelViewController, UIDocumentPickerDeleg
     private var besideSidebar: [NSLayoutConstraint] = []
     private var besideShowButton: [NSLayoutConstraint] = []
     /// The keyboard guide can rest above the bottom edge with no keyboard up, so it's only followed while one shows.
-    private var bottomAtEdge: [NSLayoutConstraint] = []
-    private var bottomAtKeyboard: [NSLayoutConstraint] = []
     private var sidebarBottomAtEdge: [NSLayoutConstraint] = []
     private var sidebarBottomAtKeyboard: [NSLayoutConstraint] = []
     private struct TreeNode {
@@ -607,6 +605,7 @@ final class RobotModelViewController: PanelViewController, UIDocumentPickerDeleg
         inspectorScroll.contentInsetAdjustmentBehavior = .never
         NSLayoutConstraint.activate([
             viewportHost.topAnchor.constraint(equalTo: view.topAnchor),
+            viewportHost.bottomAnchor.constraint(equalTo: view.bottomAnchor),
             viewportHost.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             viewportHost.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             topOverlay.topAnchor.constraint(equalTo: view.topAnchor),
@@ -664,8 +663,6 @@ final class RobotModelViewController: PanelViewController, UIDocumentPickerDeleg
         ]
         besideShowButton = [tabBar.trailingAnchor.constraint(lessThanOrEqualTo: showSidebarGlass.leadingAnchor, constant: -12)]
         let keyboardTop = view.keyboardLayoutGuide.topAnchor
-        bottomAtEdge = [viewportHost.bottomAnchor.constraint(equalTo: view.bottomAnchor)]
-        bottomAtKeyboard = [viewportHost.bottomAnchor.constraint(equalTo: keyboardTop)]
         sidebarBottomAtEdge = [sidebarGlass.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -12)]
         sidebarBottomAtKeyboard = [sidebarGlass.bottomAnchor.constraint(equalTo: keyboardTop, constant: -8)]
         updateLayoutConstraints()
@@ -686,6 +683,21 @@ final class RobotModelViewController: PanelViewController, UIDocumentPickerDeleg
         refresh()
     }
 
+    /// Holds the page at its real width when it is a window's root view. Nothing else does there, so a tab bar wider than its space would narrow the whole page.
+    private lazy var pageWidth: NSLayoutConstraint = {
+        let width = view.widthAnchor.constraint(equalToConstant: view.bounds.width)
+        width.priority = UILayoutPriority(999)
+        return width
+    }()
+
+    override func viewWillLayoutSubviews() {
+        super.viewWillLayoutSubviews()
+        // A pushed page is sized by its presentation's constraints instead.
+        let sizedByFrame = view.translatesAutoresizingMaskIntoConstraints
+        if pageWidth.constant != view.bounds.width { pageWidth.constant = view.bounds.width }
+        if pageWidth.isActive != sizedByFrame { pageWidth.isActive = sizedByFrame }
+    }
+
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         let wide = view.bounds.width >= 700 || view.bounds.width > view.bounds.height
@@ -695,9 +707,8 @@ final class RobotModelViewController: PanelViewController, UIDocumentPickerDeleg
     }
 
     private func updateLayoutConstraints() {
-        let keyboardUp = view.keyboardLayoutGuide.layoutFrame.height > view.safeAreaInsets.bottom + 1
-        let sets = [(bottomAtEdge, !keyboardUp), (bottomAtKeyboard, keyboardUp),
-                    (sidebarBottomAtEdge, !isSheet && !keyboardUp), (sidebarBottomAtKeyboard, !isSheet && keyboardUp),
+        let keyboardUp = view.keyboardLayoutGuide.layoutFrame.height > max(view.safeAreaInsets.bottom, 34) + 1
+        let sets = [(sidebarBottomAtEdge, !isSheet && !keyboardUp), (sidebarBottomAtKeyboard, !isSheet && keyboardUp),
                     (sidebarWide, !isSheet), (sidebarNarrow, isSheet),
                     (besideSidebar, !isSheet && sidebarVisible), (besideShowButton, !isSheet && !sidebarVisible),
                     ([showSidebarAboveJoint].compactMap { $0 }, isSheet && !sidebarVisible && !jointBarGlass.isHidden),
@@ -3732,6 +3743,7 @@ final class RobotModelViewController: PanelViewController, UIDocumentPickerDeleg
                              "Joint controls must stay visible with the inspector hidden")
                 editor.rigInspectorToggled()
                 editor.view.layoutIfNeeded()
+                precondition(editor.viewportHost.frame == editor.view.bounds, "The 3D view fills the screen, under every control: \(editor.viewportHost.frame) in \(editor.view.bounds)")
                 precondition(editor.actionButtons[#selector(importTapped)]?.isDescendant(of: editor.tabBar) == true
                              && editor.actionButtons[#selector(shareModel)]?.isDescendant(of: editor.tabBar) == true, "Every tool lives in the tab bar")
                 if editor.isSheet {
