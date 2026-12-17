@@ -179,9 +179,12 @@ class Component extends DCLogic {
     // Hero framing: beside the copy on wide screens, in the space above it on narrow ones.
     if (this.frame % 20 === 1 || this.heroW !== a.W) { this.heroW = a.W; var sec = document.getElementById('top'); this.heroTop = sec && sec.firstElementChild ? sec.firstElementChild.offsetTop - sec.offsetTop : 300; }
     var y0 = wide ? a.H * 0.08 : 76, y1 = wide ? a.H * 0.85 : Math.max(200, this.heroTop - 22), size = Math.min(y1 - y0, wide ? a.W * 0.5 : a.W * 0.8), ch = Math.cos(h), sh = Math.sin(h);
+    if (!wide && (this.frame % 20 === 1 || !this.free)) this.free = ['#pose', '#parts'].map(function (id) { var el = document.querySelector(id); return el.firstElementChild.getBoundingClientRect().top - el.getBoundingClientRect().top; });
+    // Narrow screens: the robot, mw by mh metres, fills the space between the logo and the section's copy.
+    var above = function (k, mw, mh) { var bot = Math.max(220, self.free[k] - 14), px = Math.min((bot - 76) / mh, a.W * 0.92 / mw); return [a.H / (px * 2 * Math.tan(0.3)), 1 - (76 + bot) / a.H]; }, self = this, nb = wide ? null : above(0, 0.78, 0.64), nx = wide ? null : above(1, 0.9, 0.76);
     var fig = function (x, y) { return [S.px + ch * x + sh * V.z, y, S.pz - sh * x + ch * V.z]; }, fc = fig(0, V.r);
-    var A = [fc[0], fc[1], fc[2], h + 0.6, 0.1, 2 * V.r * a.H / (size * 2 * Math.tan(0.3)), wide ? 1 - (size * 1.04 + 72) / a.W : 0, 1 - (y0 + y1) / a.H], B = [S.px, 0.29, S.pz, h + 0.6 + ui.oyaw, 0.2 + ui.opitch, wide ? 1.5 : 2.6, wide ? 0.22 : 0, wide ? 0 : 0.16],
-      X = [S.px, 0.385, S.pz, h + 0.32 + ui.oyaw, 0.16 + ui.opitch, wide ? 1.3 : 3.5, wide ? 0.12 : 0, wide ? 0 : 0.48], C = [0, 0.1, 0, 0.45 + ui.oyaw, 0.52 + ui.opitch, wide ? 6.4 : 10.5, 0, 0], cm = [];
+    var A = [fc[0], fc[1], fc[2], h + 0.6, 0.1, 2 * V.r * a.H / (size * 2 * Math.tan(0.3)), wide ? 1 - (size * 1.04 + 72) / a.W : 0, 1 - (y0 + y1) / a.H], B = [S.px, 0.29, S.pz, h + 0.6 + ui.oyaw, 0.2 + ui.opitch, wide ? 1.5 : nb[0], wide ? 0.22 : 0, wide ? 0 : nb[1]],
+      X = [S.px, 0.385, S.pz, h + 0.32 + ui.oyaw, 0.16 + ui.opitch, wide ? 1.3 : nx[0], wide ? 0.12 : 0, wide ? 0 : nx[1]], C = [0, 0.1, 0, 0.45 + ui.oyaw, 0.52 + ui.opitch, wide ? 6.4 : 10.5, 0, 0], cm = [];
     for (i = 0; i < 8; i++) { if (i === 3) { v = A[3] + tbWrap(B[3] - A[3]) * u1; v += tbWrap(X[3] - v) * ux; v += tbWrap(C[3] - v) * u2; } else if (i === 5) { v = Math.exp(Math.log(A[5]) + (Math.log(B[5]) - Math.log(A[5])) * u1); v = Math.exp(Math.log(v) + (Math.log(X[5]) - Math.log(v)) * ux); v = Math.exp(Math.log(v) + (Math.log(C[5]) - Math.log(v)) * u2); } else { v = A[i] + (B[i] - A[i]) * u1; v += (X[i] - v) * ux; v += (C[i] - v) * u2; } cm.push(v); }
     var cam = tbCam({ target: [cm[0], cm[1], cm[2]], yaw: cm[3], pitch: Math.max(0.02, cm[4]), dist: cm[5], ox: cm[6], oy: cm[7] }, a.W, a.H); this.camNow = cam;
     var items = ui.env > 0.35, world = items ? tbSimWorld(S) : { boxes: [], cyls: [] }, blueT = mode === 'auto' && u1 > 0.9 ? 1 : 0;
@@ -273,7 +276,6 @@ class Component extends DCLogic {
       itemsOpen: !!st.items, itemsToggle: function () { self.setState({ items: !(self.state || {}).items }); },
       items: TB_ITEMS.map(function (x) { return Object.assign({ on: x.id === (st.item || 'bot'), pick: function () { self.setState({ item: x.id, items: false }); document.querySelector('.tb-pick').focus(); } }, x); }),
       shop: function (e) { e.preventDefault(); self.setState({ copen: false }); document.querySelector('[data-tb-shop]').scrollIntoView({ block: 'center', behavior: self.still ? 'auto' : 'smooth' }); },
-      add: (function () { var o = {}; TB_ITEMS.forEach(function (x) { o[x.id] = function (e) { e.preventDefault(); TBCart.add(x.id, (self.state || {}).color || 'stock', e.target.closest('a')); }; }); return o; })(),
       parts: ['base', 'spine', 'clav', 'head', 'arm', 'grip'].map(function (k) { return { label: parts[k][0], on: k === part, off: k !== part, pick: function () { self.setState({ part: k }); } }; }),
       partName: parts[part][0], partText: parts[part][1]
     };

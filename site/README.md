@@ -10,9 +10,9 @@ Flare rebuilds and redeploys it when `public/`, `src/` or `migrations/` changes.
 
 ## Orders and the mailing list
 
-An order is an item, a colour and an email address. No payment is taken on the site, and everyone who orders is on the mailing list.
+People join the mailing list by ordering from the cart.
 
-1. The form in the hero posts to `/api/preorder`. The address, item and colour (`src/items.ts`) are stored in D1 as not confirmed, and Resend emails a link.
+1. Cart orders invite the buyer. The older email-only order, `/api/preorder`, still works but nothing on the page posts to it. Its address, item and colour (`src/items.ts`) are stored in D1 as not confirmed, and Resend emails a link.
 2. Pressing Confirm adds it to the **TinyBot** segment in Resend (made on first use).
 3. Write and send updates as Broadcasts in Resend, to that segment. Include Resend's unsubscribe link.
 4. Every 15 minutes a cron job sends anything that failed earlier and reads unsubscribes back from Resend.
@@ -21,7 +21,7 @@ An order is an item, a colour and an email address. No payment is taken on the s
 
 ## The cart
 
-Order on a hardware card adds to a cart kept in the browser (`public/js/cart.js`). Prices are set in `src/items.ts`; the tests check that `js/app.js` shows the same ones.
+The + on a hardware card adds to a cart kept in the browser (`public/js/cart.js`), and the hero's Order adds the chosen item and opens it. Prices are set in `src/items.ts`; the tests check that `js/app.js` shows the same ones.
 
 1. `POST /api/cart` checks the lines, stores the order in D1 and sends the buyer to Stripe Checkout, which handles Apple Pay, cards and the US shipping address.
 2. When they come back, the Worker asks Stripe whether it was paid. The cron job does the same for buyers who closed the tab, so there's no webhook to set up.
@@ -47,7 +47,6 @@ Without a Stripe key the cart asks for an email address instead and saves the or
 | `js/runtime.js` | Small binding layer: `{{ value }}` holes, `onClick`, `<sc-if>`, `<sc-for>` |
 | `js/app.js` | Scroll-driven scenes, pointer and keyboard input, colours, thumbnails, UI state (`renderVals`) |
 | `js/cart.js` | The cart: adding, the panel that grows to full height, checkout |
-| `js/signup.js` | Sends the order form |
 | `assets/icon.png` | The iOS app's icon, rendered from `ios/RoboCar/RoboController.icon` with Icon Composer's `ictool` |
 | `js/rig.js`, `js/gl.js`, `js/sim.js` | Rig and IK, WebGL renderer, room and chores |
 | `assets/tinybot-model.js` | The robot model converted from `Robot.glb`, as `window.TB_MODEL` |

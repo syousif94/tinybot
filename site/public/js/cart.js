@@ -1,10 +1,10 @@
-// The cart. Hardware cards add to it; its button grows the hardware panel into a full-height cart.
+// The cart. The + on a hardware card adds to it and the hero's Order opens it; its button grows the hardware panel into a full-height cart.
 // It's kept in this browser. The Worker sets the prices and sends the buyer to Stripe (src/orders.ts).
 var TBCart = (function () {
   var KEY = 'tinybot-cart', MAX = 50, $ = function (s) { return document.querySelector(s); };
   var box = $('[data-tb-cart]'), inner = $('.tb-cart-in'), shop = $('[data-tb-shop]'), root = $('[data-tb-root]'), opener = $('[data-tb-cart-open]'), list = $('[data-tb-cart-lines]'),
     form = $('[data-tb-cart-form]'), note = $('[data-tb-cart-note]'), email = $('[data-tb-cart-email]'), pay = $('.tb-pay');
-  var lines = [], stripe = null, busy = false, open = false, anim = null;
+  var lines = [], stripe = null, busy = false, open = false, anim = null, cards = [], picked = $('[data-tb-order]');
 
   function item(id) { for (var i = 0; i < TB_ITEMS.length; i++) if (TB_ITEMS[i].id === id) return TB_ITEMS[i]; return null; }
   function price(id) { return +item(id).price.replace(/[^0-9.]/g, ''); }
@@ -20,6 +20,7 @@ var TBCart = (function () {
   function badge() {
     var n = count(), c = $('[data-tb-cart-count]'); c.hidden = !n; c.textContent = n;
     opener.setAttribute('aria-label', 'Open cart, ' + (n ? n + (n === 1 ? ' item' : ' items') : 'empty'));
+    cards.forEach(function (c) { var q = lines.reduce(function (n, l) { return n + (l.item === c.id ? l.qty : 0); }, 0); c.box.classList.toggle('tb-has', q > 0); if (q) c.n.textContent = q; c.less.disabled = !q; c.more.disabled = q >= MAX; });
   }
   function changed() { save(); badge(); totals(); }
   function totals() {
@@ -31,7 +32,7 @@ var TBCart = (function () {
 
   function draw() {
     list.textContent = '';
-    if (!lines.length) { list.appendChild(el('p', 'tb-empty', 'Your cart is empty. Press Order on anything to add it.')); totals(); return; }
+    if (!lines.length) { list.appendChild(el('p', 'tb-empty', 'Your cart is empty. Press + on anything to add it.')); totals(); return; }
     lines.forEach(function (l) {
       var x = item(l.item), row = el('div', 'tb-entry'), pic, mid = el('div', 'tb-line-mid'), end = el('div', 'tb-line-end');
       row.setAttribute('role', 'group'); row.setAttribute('aria-label', x.name);
@@ -92,12 +93,28 @@ var TBCart = (function () {
   }
   function thanks(text) { lines = []; save(); badge(); show(); $('#tb-cart-title').textContent = 'Your order is in'; list.textContent = ''; list.appendChild(el('p', 'tb-empty', text)); }
 
-  function add(id, color, from) {
-    var same = id === 'part' ? null : lines.filter(function (l) { return l.item === id && l.color === color; })[0];
-    if (same) same.qty = Math.min(MAX, same.qty + 1); else lines.push({ item: id, color: color, qty: 1, note: '' });
-    save(); badge(); opener.classList.remove('tb-bump'); void opener.offsetWidth; opener.classList.add('tb-bump');
-    if (from) { clearTimeout(from.tbT); from.textContent = 'Added'; from.tbT = setTimeout(function () { from.textContent = 'Order'; }, 1400); }
+  function color() { return picked.getAttribute('data-color') || 'stock'; }
+  function bump() { save(); badge(); opener.classList.remove('tb-bump'); void opener.offsetWidth; opener.classList.add('tb-bump'); }
+  function find(id) { return lines.filter(function (l) { return l.item === id && l.color === color(); })[0]; }
+  function add(id) { // in the color picked in the pill; every replacement part is its own line, since each needs a name
+    var same = id !== 'part' && find(id);
+    if (same) same.qty = Math.min(MAX, same.qty + 1); else lines.push({ item: id, color: color(), qty: 1, note: '' });
+    bump();
   }
+  function drop(id) { // one fewer, from the picked color if there is one, otherwise the latest added
+    var of = lines.filter(function (l) { return l.item === id; }), l = (id !== 'part' && find(id)) || of[of.length - 1]; if (!l) return;
+    if (l.qty > 1) l.qty--; else lines.splice(lines.indexOf(l), 1);
+    bump();
+  }
+  // Each hardware card: a +, with a − and the number in front of it once there's one in the cart.
+  [].forEach.call(document.querySelectorAll('[data-tb-add]'), function (b) {
+    var id = b.getAttribute('data-tb-add'), name = item(id).name, c = { id: id, box: b, n: el('span', 'tb-n') };
+    c.more = button('+', 'Add to cart: ' + name, function () { add(id); }); c.less = button('−', 'One fewer: ' + name, function () { drop(id); if (c.less.disabled) c.more.focus({ preventScroll: true }); });
+    c.n.setAttribute('aria-live', 'polite'); b.setAttribute('role', 'group'); b.setAttribute('aria-label', name);
+    b.appendChild(c.less); b.appendChild(c.n); b.appendChild(c.more); cards.push(c);
+  });
+  // The hero's Order puts its item in the cart, unless it's there already, and opens it.
+  $('[data-tb-buy]').addEventListener('click', function () { var id = picked.getAttribute('data-item'); if (!find(id)) add(id); show(); });
 
   form.id = 'tb-cart-form';
   form.addEventListener('submit', function (e) {
@@ -123,5 +140,5 @@ var TBCart = (function () {
     history.replaceState(null, '', location.pathname);
     setTimeout(function () { shop.scrollIntoView({ block: 'center' }); if (back === 'ordered') thanks('Thank you. Please allow 1–4 weeks for parts, assembly and delivery. Replacement parts and part kits can ship as early as the next day.'); else show(); }, 300);
   });
-  return { add: add, show: show };
+  return { show: show };
 })();

@@ -27,17 +27,15 @@ sc-if[hidden]{display:none}
 .tb-glass{position:sticky;bottom:88px;align-self:flex-start;max-width:340px;box-sizing:border-box;display:flex;flex-direction:column;gap:6px;padding:14px 18px;border-radius:22px;border:1px solid var(--tb-edge);background:var(--tb-glass);-webkit-backdrop-filter:blur(26px) saturate(190%);backdrop-filter:blur(26px) saturate(190%);box-shadow:0 14px 44px rgba(0,0,0,0.16)}
 /* Order form */
 .tb-field{box-sizing:border-box;width:100%;border:1px solid var(--tb-edge);background:var(--tb-glass);-webkit-backdrop-filter:blur(26px) saturate(190%);backdrop-filter:blur(26px) saturate(190%);box-shadow:0 0 0 1px rgba(0,0,0,0.12),0 14px 44px rgba(0,0,0,0.1)}
-.tb-pick{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:60px;padding:8px 18px;border-radius:30px;color:var(--tb-ink);font:400 17px -apple-system,BlinkMacSystemFont,'Inter',sans-serif;text-align:left;cursor:pointer}
-.tb-mail{display:flex;gap:4px;padding:4px;border-radius:980px}
-.tb-mail:focus-within{outline:3px solid #0071E3;outline-offset:2px}
-.tb-mail input{flex:1;min-width:0;height:44px;box-sizing:border-box;padding:0 8px 0 18px;border:0;background:transparent;color:inherit;outline:none;font:400 17px -apple-system,BlinkMacSystemFont,'Inter',sans-serif}
-.tb-mail input::placeholder{color:var(--tb-sub);opacity:0.8}
+.tb-order{display:flex;align-items:center;gap:4px;padding:6px 8px 6px 4px;border-radius:980px}
+.tb-buy{flex:none;height:48px;padding:0 22px;border:0;border-radius:980px;background:#1D1D1F;color:#FFFFFF;cursor:pointer;white-space:nowrap;font:500 16px -apple-system,BlinkMacSystemFont,'Inter',sans-serif}
+.tb-pick{flex:1;min-width:0;display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:52px;padding:4px 10px 4px 18px;border:0;background:transparent;border-radius:30px;color:var(--tb-ink);font:400 17px -apple-system,BlinkMacSystemFont,'Inter',sans-serif;text-align:left;cursor:pointer}
 .tb-menu{position:absolute;z-index:5;left:0;right:0;top:calc(100% + 6px);max-height:min(290px,38vh);overflow-y:auto;overscroll-behavior:contain;box-sizing:border-box;padding:6px;border-radius:26px;background:#FFFFFF;box-shadow:0 0 0 1px rgba(0,0,0,0.1),0 20px 60px rgba(0,0,0,0.22);color:#1D1D1F;--tb-sub:#48484A}
 .tb-item{display:flex;align-items:center;gap:12px;width:100%;min-height:56px;padding:4px 14px 4px 8px;border:0;border-radius:20px;background:transparent;color:inherit;font:400 16px -apple-system,BlinkMacSystemFont,'Inter',sans-serif;text-align:left;cursor:pointer}
 .tb-item:hover{background:rgba(127,127,127,0.12)}.tb-item[aria-pressed="true"]{background:rgba(0,113,227,0.12)}
 .tb-item canvas{display:block;width:64px;height:48px;flex-shrink:0}
 /* Narrow screens: the hero figure stands above the copy (js/app.js reads where the copy starts) */
-@media (max-width:899px){#top{justify-content:flex-start!important;padding-top:clamp(230px,36vh,400px)!important}}
+@media (max-width:899px){#top{justify-content:flex-start!important;padding-top:clamp(230px,44vh,460px)!important}#pose,#parts{padding-top:300px!important}.tb-pick{padding-left:14px;gap:6px}.tb-buy{padding:0 18px}}
 /* Cart: its button in the hardware panel, and the panel grown to full height (js/cart.js) */
 .tb-cartbtn{position:relative;display:flex;align-items:center;justify-content:center;width:44px;height:44px;border:0;border-radius:50%;background:rgba(127,127,127,0.18);color:inherit;cursor:pointer;padding:0}
 .tb-cartbtn:hover{background:rgba(127,127,127,0.3)}
@@ -82,3 +80,11 @@ sc-if[hidden]{display:none}
 [data-tb-sec]{min-height:max(560px,100lvh)}
 #top{min-height:max(560px,100svh)}#sim{min-height:calc(max(560px,100lvh)*0.8 - 96px)}#get{min-height:0}
 [data-tb-sec]{--tb-foot:64px}@media (max-width:899px){[data-tb-sec]{--tb-foot:92px}} /* clear of the order pill */
+/* Hardware cards: + adds one; the − and the number come out in front of it */
+.tb-add{display:flex;align-items:center;justify-content:flex-end}
+.tb-add .tb-step{flex:none;width:40px;height:40px;font-size:24px;font-weight:400;line-height:1}
+.tb-add .tb-step:last-child{position:relative;z-index:1;background:#0071E3;color:#FFFFFF}.tb-add .tb-step:last-child:hover:enabled{background:#0A84FF}
+.tb-add .tb-step:first-child,.tb-n{opacity:0;visibility:hidden;transform:translateX(28px);transition:opacity 0.2s,transform 0.25s,visibility 0.25s}
+.tb-n{min-width:28px;text-align:center;font-size:17px;font-weight:600}
+.tb-has .tb-step:first-child,.tb-has .tb-n{opacity:1;visibility:visible;transform:none}
+@media (prefers-reduced-motion:reduce){.tb-add .tb-step:first-child,.tb-n{transition:none}}

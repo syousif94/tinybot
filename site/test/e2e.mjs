@@ -97,7 +97,8 @@ try {
 
   // The site
   const home = await fetch(BASE), html = await home.text();
-  assert.match(html, /data-tb-signup/);
+  assert.match(html, /data-tb-order/);
+  for (const id of ["bot", "base", "spine", "head", "arm", "parts", "part"]) assert.ok(html.includes(`data-tb-add="${id}"`), `${id} has a + button`);
   for (const [, p] of html.matchAll(/(?:src|href)="((?:js|css|assets)\/[^"]+)"/g)) {
     const r = await fetch(`${BASE}/${p}`); assert.equal(r.status, 200, p); assert.match(r.headers.get("cache-control"), /immutable/);
   }
