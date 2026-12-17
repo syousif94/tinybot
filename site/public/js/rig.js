@@ -112,9 +112,74 @@ function tbIKBody(bot,vals,targets){
   }
   tbUpdate(bot,vals);
 }
-// keep two gripper targets apart, and both out of the head: the one not being dragged gives way
-function tbIKSpace(bot,vals,targets,held){
-  var o=held==='L'?'R':'L',a=targets[held],b=targets[o],hc=[0,0.2+(vals.lift||0),0.0],i;
-  var d=Math.hypot(a[0]-hc[0],a[1]-hc[1],a[2]-hc[2]); if(d<0.15&&d>1e-6){for(i=0;i<3;i++)a[i]=hc[i]+(a[i]-hc[i])/d*0.15;}
-  if(b){d=Math.hypot(b[0]-a[0],b[1]-a[1],b[2]-a[2]); if(d<0.16){ if(d<1e-6){b[0]+=held==='L'?-0.16:0.16;} else for(i=0;i<3;i++)b[i]=a[i]+(b[i]-a[i])/d*0.16; } }
+// ---- self-collision ----
+// Boxes fitted to the printed parts, in mm at rest: [group, min xyz, max xyz, 1 if it may touch its own arm].
+// Only the left arm is listed; the right one is its mirror, as it is drawn.
+var TB_BOX=[
+  ['L1',107,90,12,145,136,57],   ['L2',106,124,-136,145,158,-102],   ['L2',121,124,-102,131,138,-68],
+  ['L2',121,124,-68,131,138,-34],   ['L2',121,124,-34,131,138,0],   ['L2',106,109,0,145,138,34],
+  ['L2',103,148,-134,148,193,-92,1],   ['L3',113,172,-91,158,197,-56],   ['L4',109,168,-68,162,201,-14],
+  ['L4',146,175,-14,156,194,39],   ['L4',146,175,39,156,194,92],   ['L4',115,175,92,164,194,145],
+  ['L4',119,168,126,158,201,175],   ['L4',87,161,175,158,208,223],   ['L5',51,166,212,123,214,249],
+  ['L5',56,166,249,73,204,286],   ['L5',64,166,286,73,204,322],   ['L6',123,155,212,194,203,249],
+  ['L6',173,165,249,190,203,286],   ['L6',173,165,286,181,203,322],   ['base',-89,-249,-80,91,-195,80],
+  ['wBL',92,-268,-99,132,-180,-12],   ['wFL',92,-268,10,132,-180,98],   ['wBR',-131,-268,-99,-91,-180,-11],
+  ['wFR',-131,-268,11,-91,-180,98],   ['base',-42,-202,-80,43,-158,-17],   ['base',-8,-158,-30,9,-115,-23],
+  ['base',-8,-115,-30,9,-72,-23],   ['base',-8,-72,-30,9,-29,-23],   ['lift',-14,-139,-53,15,51,-7],
+  ['clav',-119,51,3,-71,61,60],   ['clav',-71,51,-29,-23,59,28],   ['clav',-23,51,-41,25,80,19],
+  ['clav',25,51,-29,73,59,28],   ['clav',73,51,3,121,61,60],   ['neck',-24,56,14,25,90,33],
+  ['neck',-24,90,-16,25,124,33],   ['head',-66,123,-24,66,199,38],   ['head',-66,199,-24,66,275,38]
+].filter(Boolean).map(function(b){return {g:b[0],c:[(b[1]+b[4])/2e3,(b[2]+b[5])/2e3,(b[3]+b[6])/2e3],h:[(b[4]-b[1])/2e3,(b[5]-b[2])/2e3,(b[6]-b[3])/2e3],arm:b[0].charAt(0)==='L',own:b[7]?1:0};});
+function tbBoxAt(b,m,flip){ // placed in the model: centre, axes, half sizes, bounding radius
+  var c=tbAt(m,b.c),f=flip?-1:1; return {c:[f*c[0],c[1],c[2]],u:[[f*m[0],m[4],m[8]],[f*m[1],m[5],m[9]],[f*m[2],m[6],m[10]]],h:b.h,r:Math.hypot(b.h[0],b.h[1],b.h[2]),b:b};
+}
+function tbBoxHit(a,b){ // separating axes; how far the two boxes overlap, in metres
+  var d=[b.c[0]-a.c[0],b.c[1]-a.c[1],b.c[2]-a.c[2]],rr=a.r+b.r,best=1,i,j; if(d[0]*d[0]+d[1]*d[1]+d[2]*d[2]>=rr*rr)return 0;
+  function apart(x,y,z){var l=Math.sqrt(x*x+y*y+z*z); if(l<1e-4)return false; var s=0,k,u; for(k=0;k<3;k++){u=a.u[k];s+=a.h[k]*Math.abs(u[0]*x+u[1]*y+u[2]*z);u=b.u[k];s+=b.h[k]*Math.abs(u[0]*x+u[1]*y+u[2]*z);}
+    s=(s-Math.abs(d[0]*x+d[1]*y+d[2]*z))/l; if(s<=0)return true; if(s<best)best=s; return false;}
+  for(i=0;i<3;i++)if(apart(a.u[i][0],a.u[i][1],a.u[i][2])||apart(b.u[i][0],b.u[i][1],b.u[i][2]))return 0;
+  for(i=0;i<3;i++)for(j=0;j<3;j++){var p=a.u[i],q=b.u[j]; if(apart(p[1]*q[2]-p[2]*q[1],p[2]*q[0]-p[0]*q[2],p[0]*q[1]-p[1]*q[0]))return 0;}
+  return best;
+}
+// Total overlap between the arms, the body, the head and the floor. Under 2 mm is a touch, not a hit.
+function tbOverlap(bot,vals){
+  var gs=bot.groups,ix=bot.idx,L=[],R=[],body=[],sum=0,slack=0.002,i,j;
+  var add=function(a,b){var d=tbBoxHit(a,b)-slack; if(d>0)sum+=d;};
+  tbUpdate(bot,{lift:vals.lift,clav:-(vals.clav||0),L1:-(vals.R1||0),L2:vals.R2,L3:vals.R3,L4:-(vals.R4||0),L5:vals.R5,L6:vals.R6});
+  TB_BOX.forEach(function(b){if(b.arm)R.push(tbBoxAt(b,gs[ix[b.g]].m,true));});
+  tbUpdate(bot,vals); TB_BOX.forEach(function(b){(b.arm?L:body).push(tbBoxAt(b,gs[ix[b.g]].m,false));});
+  for(i=0;i<L.length;i++)for(j=0;j<R.length;j++)add(L[i],R[j]);
+  [L,R].forEach(function(A){A.forEach(function(a){
+    if(a.b.g==='L1')return; // the shoulder turns on the clavicle it is bolted to
+    var low=bot.ymin-(a.c[1]-a.h[0]*Math.abs(a.u[0][1])-a.h[1]*Math.abs(a.u[1][1])-a.h[2]*Math.abs(a.u[2][1])); if(low>slack)sum+=low-slack;
+    body.forEach(function(b){if(a.b.g!=='L2'||b.b.g!=='clav')add(a,b);});
+    if(a.b.g!=='L2')A.forEach(function(b){if((b.b.g==='L1'||b.b.g==='L2')&&!b.b.own)add(a,b);});
+  });});
+  return sum;
+}
+var TB_FREE=1e-5;
+// Walk from one pose to another and stop at the last pose that is clear. A pose that starts in contact may only get clearer.
+function tbGuard(bot,from,vals){
+  var keys=Object.keys(vals),to={},n=1,i,d,ok={},lim=Math.max(TB_FREE,tbOverlap(bot,from)),at=function(f){keys.forEach(function(k){var a=from[k]||0;vals[k]=a+(to[k]-a)*f;});return tbOverlap(bot,vals);};
+  keys.forEach(function(k){to[k]=vals[k]||0; d=Math.abs(to[k]-(from[k]||0))/(k==='lift'||/^[LR][56]$/.test(k)?0.005:(/^[LR]7$/.test(k)?9:0.04)); n=Math.max(n,Math.ceil(d));});
+  for(i=1;i<=n;i++)if(at(i/n)>lim){ var lo=(i-1)/n,hi=i/n,m; for(d=0;d<5;d++){m=(lo+hi)/2; if(at(m)>lim)hi=m; else lo=m;} at(lo); tbUpdate(bot,vals); return false; }
+  at(1); tbUpdate(bot,vals); return true;
+}
+// Whole-body IK that slides along contacts: small steps toward the IK pose, pushed back out of any overlap. Returns true if it touched.
+function tbIKSafe(bot,vals,targets,steps){
+  var dofs=['lift','clav','L1','L2','L3','R1','R2','R3'],lim=[[-0.045,0],[-1.57,1.57],[-1.05,1.05],[-0.79,0.79],[-1.31,0.61],[-1.05,1.05],[-0.79,0.79],[-1.31,0.61]],wt=[0.002,0.3,1,1,1,1,1,1],hit=false,it,j,k;
+  for(it=0;it<steps;it++){
+    var from={},want={},big=0; for(k in vals)from[k]=want[k]=vals[k]; tbIKBody(bot,want,targets);
+    dofs.forEach(function(q,i){big=Math.max(big,Math.abs((want[q]||0)-(from[q]||0))/(i?0.05:0.006));}); if(big<1e-3)break;
+    dofs.forEach(function(q){vals[q]=(from[q]||0)+((want[q]||0)-(from[q]||0))/Math.max(1,big);});
+    var start=tbOverlap(bot,from),o=tbOverlap(bot,vals); if(o<=TB_FREE)continue;
+    hit=true;
+    for(k=0;k<6&&o>TB_FREE;k++){ // down the overlap's slope, over every joint
+      var g=[],s=0; for(j=0;j<8;j++){var keep=vals[dofs[j]]||0,h=j?1e-3:2e-4; vals[dofs[j]]=keep+h; g[j]=(tbOverlap(bot,vals)-o)/h; vals[dofs[j]]=keep; s+=g[j]*g[j]*wt[j];}
+      if(s<1e-9)break; for(j=0;j<8;j++){var step=-(o+2e-4)*g[j]*wt[j]/s,c=j?0.06:0.006; vals[dofs[j]]=Math.max(lim[j][0],Math.min(lim[j][1],(vals[dofs[j]]||0)+Math.max(-c,Math.min(c,step))));}
+      o=tbOverlap(bot,vals);
+    }
+    if(o>Math.max(TB_FREE,start)){ var end={}; for(k in vals)end[k]=vals[k]; tbGuard(bot,from,end); for(k in end)vals[k]=end[k]; } // could not slide: stop at the contact
+  }
+  tbUpdate(bot,vals); return hit;
 }

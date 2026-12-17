@@ -63,7 +63,7 @@ class Component extends DCLogic {
     var tipOf = function (sd) { return tbAt(self.bot2.groups[self.bot2.idx[sd + '4']].m, self.bot2.tip[sd]); };
     stage.addEventListener('pointerdown', function (e) {
       var z = self.zone(); if (!self.S || !self.camNow || z === 'A' || !e.isPrimary) return;
-      var p = at(e), h = hit(p), S = self.S, id = h && z !== 'X' ? h.joint : null, near = null;
+      var p = at(e), grip = self.gripAt(p, e.pointerType === 'touch' ? 34 : 24), h = grip ? { joint: grip } : hit(p), S = self.S, id = h && z !== 'X' ? h.joint : null, near = null;
       if (!id && z !== 'X' && e.pointerType === 'touch') { near = hit([p[0], p[1], 28, ui.selShow ? ui.sel : null]); id = near && near.joint; } // a finger only has to land near a joint
       if ((self.state || {}).items) self.setState({ items: false });
       stage.focus({ preventScroll: true }); try { stage.setPointerCapture(e.pointerId); } catch (x) {}
@@ -84,12 +84,14 @@ class Component extends DCLogic {
       var dx = p[0] - drag.p[0], dy = p[1] - drag.p[1]; drag.p = p;
       if (Math.hypot(p[0] - drag.start[0], p[1] - drag.start[1]) > 4) drag.moved = true;
       if (!drag.moved || !S || !cam) return;
+      var from = null; if (drag.id && !drag.side) { from = {}; for (var key in S.vals) from[key] = S.vals[key]; }
+      if (drag.id) ui.poseT = performance.now();
       if (drag.part) { ui.spin[drag.part] = (ui.spin[drag.part] || 0) + dx * 0.012; }
       else if (drag.side) { // whole-body IK: the dragged gripper leads, the other holds its place unless it has to give way
         self.halt('Moving the arm by hand.');
         var k = drag.depth * 2 * cam.th / cam.H, wx = (cam.r[0] * dx - cam.u[0] * dy) * k, wy = (cam.r[1] * dx - cam.u[1] * dy) * k, wz = (cam.r[2] * dx - cam.u[2] * dy) * k, c = Math.cos(S.heading), s = Math.sin(S.heading), t = ui.ikT[drag.side];
         t[0] += c * wx - s * wz; t[1] += wy; t[2] += s * wx + c * wz;
-        tbIKSpace(self.bot2, S.vals, ui.ikT, drag.side); tbIKBody(self.bot2, S.vals, ui.ikT);
+        ui.pull = drag.side; // solved once a frame, in reach()
       } else if (drag.id === 'head' || drag.id === 'neck') { // the head leads; the clavicle and spine follow once the neck runs out
         self.halt('Posing by hand.');
         var jh = self.joint('head'), jn = self.joint('neck'), jc = self.joint('clav'), jl = self.joint('lift'), want = tbJointGet(S.vals, jh) + dx * 0.4, got = tbJointSet(S.vals, jh, want);
@@ -100,6 +102,7 @@ class Component extends DCLogic {
         self.halt('Posing by hand.');
         var j = self.joint(drag.id); tbJointSet(S.vals, j, tbJointGet(S.vals, j) + (dx - dy) * (j.max - j.min) / 420); ui.gripT = null;
       } else { ui.oyaw -= dx * 0.008; ui.opitch = Math.max(-0.3, Math.min(0.6, ui.opitch + dy * 0.006)); }
+      if (from) tbGuard(self.bot2, from, S.vals); // a joint stops where its part would touch the robot or the floor
     });
     var up = function (e) {
       if (!e.isPrimary) return;
@@ -108,9 +111,10 @@ class Component extends DCLogic {
         if (z === 'X' && drag.part) self.setState({ part: drag.part });
         else if (z === 'C' && (!drag.id || drag.near)) { tbSimClick(self.S, self.bot2, tbPickRay(self.S, self.camNow.eye, self.camNow.ray(drag.p[0], drag.p[1]))); self.S.userTask = true; self.ui.manualUntil = self.S.t + 6; }
       }
+      if (ui.pull) self.reach(8); ui.pull = null;
       drag = null; stage.style.cursor = 'grab';
     };
-    stage.addEventListener('pointerup', up); stage.addEventListener('pointercancel', function (e) { if (e.isPrimary) drag = null; });
+    stage.addEventListener('pointerup', up); stage.addEventListener('pointercancel', function (e) { if (e.isPrimary) { drag = null; ui.pull = null; } });
     stage.addEventListener('pointerleave', function () { if (!drag) { ui.hover = null; ui.hoverPart = null; ui.mouse = null; } });
     var keyName = function (e) { var k = e.key.length === 1 ? e.key.toLowerCase() : e.key; return ({ ArrowUp: 'w', ArrowDown: 's', ArrowLeft: 'a', ArrowRight: 'd' })[k] || k; };
     stage.addEventListener('keydown', function (e) {
@@ -120,6 +124,34 @@ class Component extends DCLogic {
     });
     stage.addEventListener('keyup', function (e) { ui.keys[keyName(e)] = false; });
     stage.addEventListener('blur', function () { ui.keys = {}; });
+  }
+  gripAt(p, r) { // which gripper's circle is under the pointer
+    var g = this.ui.grips, best = null; if (!g) return null;
+    ['L', 'R'].forEach(function (s) { var d = g[s] ? Math.hypot(g[s][0] - p[0], g[s][1] - p[1]) : 1e9; if (d < r) { r = d; best = s + 'g'; } }); return best;
+  }
+  reach(steps) { // the dragged gripper leads, the arms slide along whatever they touch, and a hand that gets pushed stays where it ends up
+    var ui = this.ui, S = this.S, o = ui.pull === 'L' ? 'R' : 'L'; if (!ui.ikT) return;
+    if (tbIKSafe(this.bot2, S.vals, ui.ikT, steps)) ui.ikT[o] = tbAt(this.bot2.groups[this.bot2.idx[o + '4']].m, this.bot2.tip[o]);
+    ui.poseT = performance.now();
+  }
+  figures(cam, gl, dt) { // every joint's reading, floating behind the robot while it is being posed
+    var ui = this.ui, S = this.S, now = performance.now(), self = this, on = this.zone() === 'B' && ui.poseT && now - ui.poseT < 2500;
+    ui.fig = (ui.fig || 0) + ((on ? 1 : 0) - (ui.fig || 0)) * Math.min(1, dt * 6); if (ui.fig < 0.01) return;
+    var back = 0.42, fx = cam.f[0], fz = cam.f[2], fl = Math.hypot(fx, fz); fx /= fl; fz /= fl;
+    var c = [S.px + fx * back, 0, S.pz + fz * back], z = (c[0] - cam.eye[0]) * cam.f[0] + (0.4 - cam.eye[1]) * cam.f[1] + (c[2] - cam.eye[2]) * cam.f[2], px = cam.H / (2 * z * cam.th); // screen px per metre there
+    var wide = cam.W >= 900, hw = wide ? Math.min(0.66, cam.W * 0.36 / px) : cam.W * 0.47 / px, y0 = 0.02, y1 = 1.4, lo = 0.4, n2, q2, k = Math.min(2, window.devicePixelRatio || 1) * px, W = Math.round(hw * 2 * k), H;
+    for (n2 = 0; n2 < 12; n2++) { var md = (lo + y1) / 2; q2 = cam.project([c[0], md, c[2]]); if (q2 && q2[1] < (wide ? 128 : 144)) y1 = md; else lo = md; } H = Math.round((y1 - y0) * k); // starts under the tip
+    var flip = cam.r[0] * Math.cos(S.heading) - cam.r[2] * Math.sin(S.heading) < 0, ink = ui.dark > 0.5 ? '245,245,247' : '29,29,31'; // seen from behind, left and right swap
+    var seen = this.seen || (this.seen = {}), key = [W, H, flip, ink], cells = TB_JOINTS.map(function (j) { var v = tbJointGet(S.vals, j), q = seen[j.id] || (seen[j.id] = { v: v, t: 0 }); if (Math.abs(q.v - v) > 0.25) { q.v = v; q.t = now; } var hot = now - q.t < 500, n = Math.round(v), tx = (n < 0 ? '\u2212' : '') + Math.abs(n) + (j.unit === 'mm' ? ' mm' : '\u00B0'); key.push(tx, hot); return { j: j, tx: tx, hot: hot }; });
+    var cv = this.figCv || (this.figCv = document.createElement('canvas')), fresh = (key = key.join()) !== this.figKey;
+    if (fresh) { this.figKey = key; cv.width = W; cv.height = H; var g = cv.getContext('2d'), big = (wide ? 38 : 26) * k / px, small = (wide ? 13 : 11) * k / px, pad = 6 * k / px, mid = 0, arm = { L: 0, R: 0 };
+      cells.forEach(function (q) { var id = q.j.id, s = id.charAt(0), x, y, top = big + small * 1.6;
+        if (s === 'L' || s === 'R') { var right = (s === 'L') !== flip; g.textAlign = right ? 'right' : 'left'; x = right ? W - pad : pad; y = top + small + (big + small * 2.2) * (1 + arm[s]++); }
+        else { g.textAlign = 'center'; x = W * (0.125 + 0.25 * mid++); y = top; }
+        g.fillStyle = 'rgba(' + ink + ',' + (q.hot ? 0.92 : 0.3) + ')'; g.font = '600 ' + big + "px -apple-system, 'SF Pro Display', 'Inter', sans-serif"; g.fillText(q.tx, x, y - small * 1.5);
+        g.fillStyle = 'rgba(' + ink + ',' + (q.hot ? 0.8 : 0.5) + ')'; g.font = '500 ' + small + "px -apple-system, 'SF Pro Text', 'Inter', sans-serif"; g.fillText(q.j.name, x, y); }); }
+    var rx = cam.r[0] * hw, rz = cam.r[2] * hw;
+    tbGLText(this.R, cam, cv, [[c[0] - rx, y0, c[2] - rz], [c[0] + rx, y0, c[2] + rz], [c[0] - rx, y1, c[2] - rz], [c[0] + rx, y1, c[2] + rz]], ui.fig, fresh);
   }
   stepSim(dt) {
     var ui = this.ui, S = this.S, k = ui.keys, vals = S.vals, v = ((k.w ? 1 : 0) - (k.s ? 1 : 0)) * 0.3, w = ((k.a ? 1 : 0) - (k.d ? 1 : 0)) * 1.5, self = this, ch = false;
@@ -135,7 +167,7 @@ class Component extends DCLogic {
     var msg = manual && S.status ? S.status : 'Click anything to direct the ringed robot.';
     if (msg !== (this.state || {}).status) this.setState({ status: msg });
   }
-  drawSim(gl, hud, t) {
+  drawSim(gl, hud, t, dt) {
     var S = this.S, ui = this.ui, bot = this.bot2, a = this.fit(gl, 2, true), b = this.fit(hud, 2); if (!a || !b) return;
     if (!this.R) { this.R = tbGLInit(gl, this.solid); if (!this.R) { this.solid = null; return; } }
     if (this.frame % 20 === 0) this.thumbs();
@@ -155,10 +187,11 @@ class Component extends DCLogic {
     var items = ui.env > 0.35, world = items ? tbSimWorld(S) : { boxes: [], cyls: [] }, blueT = mode === 'auto' && u1 > 0.9 ? 1 : 0;
     var me = { px: S.px, pz: S.pz, heading: h, vals: disp, ghost: 0 }, list = items ? [me].concat(this.robots.slice(1)) : [me];
     if (arms && mode === 'auto' && u1 < 0.45) { for (key in disp) if (!(key in arms)) arms[key] = disp[key]; list.push({ px: S.px, pz: S.pz, heading: h, vals: arms, ghost: 1, armsOnly: true, fade: tbSm(u1, 0, 0.45) }); }
-    if (ui.pickDue && ui.mouse) { ui.pickDue = false; var hp = this.hit ? this.hit(ui.mouse) : null; ui.hover = hp && zone !== 'X' ? hp.joint : null; ui.hoverPart = hp && zone === 'X' ? hp.part : null; this.bound.style.cursor = hp && (hp.joint || zone === 'X') ? 'pointer' : 'grab'; }
+    if (ui.pickDue && ui.mouse) { ui.pickDue = false; var gp = this.gripAt(ui.mouse, 24), hp = gp ? { joint: gp } : this.hit ? this.hit(ui.mouse) : null; ui.hover = hp && zone !== 'X' ? hp.joint : null; ui.hoverPart = hp && zone === 'X' ? hp.part : null; this.bound.style.cursor = hp && (hp.joint || zone === 'X') ? 'pointer' : 'grab'; }
     var hl = zone === 'X' ? { part: st.part || 'head', partHover: ui.hoverPart } : { sel: ui.selShow && u1 > 0.5 ? ui.sel : null, hover: ui.hover };
     tbGLFrame(this.R, bot, cam, list, world, hl, null, { wire: ui.w, vox: ui.v, env: ui.env, items: items, floor: mode === 'auto' ? tbSm(u1, 0.25, 0.75) * (1 - 0.6 * tbSm(ex, 0, 0.6)) : 1, cx: S.px * (1 - u2), cz: S.pz * (1 - u2),
       ex: ex, spin: ui.spin, mfade: mode === 'auto' ? tbSm(ex, 0.25, 0.9) : 0, wbg: blueT ? [0.03, 0.17, 0.62] : [1, 1, 1], wl: blueT ? [0.96, 0.98, 1] : [0.07, 0.07, 0.08], lw: blueT ? 1.5 : 1 + 0.7 * k1, tone: 0.34 * k1, paint: this.paint(st.color || 'stock') });
+    this.figures(cam, gl, dt);
     var g = b.g, p, ink = ui.dark > 0.5 ? '#F5F5F7' : '#1D1D1F', blue = ui.dark > 0.5 ? '#64B5FF' : '#0071E3';
     if (k1 > 0.02) { // the circle and square, with their construction lines
       var line = function (pts) { for (var n = 0, pen = false; n < pts.length; n++) { p = cam.project(fig(pts[n][0], pts[n][1])); if (p) { if (pen) g.lineTo(p[0], p[1]); else g.moveTo(p[0], p[1]); } pen = !!p; } }, r = V.r, q = V.half, ring = [], fade = k1 * k1;
@@ -173,6 +206,11 @@ class Component extends DCLogic {
         g.font = "500 12px ui-monospace, 'SF Mono', Menlo, monospace"; g.textAlign = 'right'; p = cam.project(fig(dx, V.tall / 2)); if (p) g.fillText('544 mm', p[0] - 10, p[1] + 4);
         g.textAlign = 'center'; p = cam.project(fig(0, dy)); if (p) g.fillText('690 mm', p[0], p[1] + 20); g.textAlign = 'left'; }
       g.globalAlpha = 1; }
+    var ha = tbSm(u1, 0.8, 1) * (1 - tbSm(ux, 0, 0.3)); ui.grips = null; // the circles to drag the grippers by
+    if (ha > 0.01) { var gr = {}; tbUpdate(bot, S.vals); ['L', 'R'].forEach(function (s) { var q = cam.project(tbToWorld(S, bot, tbAt(bot.groups[bot.idx[s + '4']].m, bot.tip[s]))); if (!q) return; gr[s] = q;
+        var held = ui.pull === s, r = held ? 20 : ui.hover === s + 'g' ? 19 : 17; g.globalAlpha = ha; g.fillStyle = '#000000'; g.beginPath(); g.arc(q[0], q[1], r, 0, 6.2832); g.fill();
+        g.fillStyle = '#FFFFFF'; g.beginPath(); g.arc(q[0], q[1], held ? 10 : 8, 0, 6.2832); g.fill(); });
+      g.globalAlpha = 1; if (ha > 0.5) ui.grips = gr; }
     if (u2 > 0.5) {
       g.globalAlpha = (u2 - 0.5) * 2; g.strokeStyle = blue; g.lineWidth = 2.5; g.beginPath(); for (i = 0; i <= 32; i++) { p = cam.project([S.px + Math.cos(i / 32 * 6.2832) * 0.26, 0.02, S.pz + Math.sin(i / 32 * 6.2832) * 0.26]); if (p) { if (i) g.lineTo(p[0], p[1]); else g.moveTo(p[0], p[1]); } } g.stroke();
       if (S.path && S.path.length) { g.lineWidth = 2; g.setLineDash([6, 6]); g.beginPath(); p = cam.project([S.px, 0.02, S.pz]); if (p) g.moveTo(p[0], p[1]);
@@ -191,6 +229,7 @@ class Component extends DCLogic {
     // The pill arrives halfway to the second section.
     var pose = q('#pose'), pill = q('[data-tb-pill]'), down = !!pose && pose.getBoundingClientRect().top < (pose.offsetTop - q('#top').offsetTop) / 2;
     if (pill && down !== this.down) { this.down = down; root.classList.toggle('tb-scrolled', down); pill.inert = !down; if (!down && (this.state || {}).copen) this.setState({ copen: false }); }
+    var tip = q('[data-tb-tip]'); if (tip) tip.style.opacity = tbSm(ui.u1, 0.7, 1) * (1 - tbSm(ui.ux, 0, 0.3));
     this.still = this.props.motion === false || (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
     var rr = root.getBoundingClientRect(), s = rr.height - ih > 120 ? Math.max(0, -rr.top) / vh : 0, mode = (this.state || {}).mode || 'auto', t = this.still ? 2 : (now - this.t0) / 1000;
     ui.u1 = tbSm(s, 0.1, 0.8); ui.ux = tbSm(s, 1.4, 2.0); ui.uxo = tbSm(s, 2.6, 3.05); ui.ex = ui.ux * (1 - ui.uxo); ui.u2 = tbSm(s, 2.7, 3.4); ui.env = tbSm(s, 2.95, 3.5);
@@ -204,7 +243,7 @@ class Component extends DCLogic {
     if (stage && stage !== this.bound) this.bind(stage);
     if (rr.bottom > 0 && rr.top < ih) {
       if (ui.u2 > 0.5) this.stepSim(dt);
-      var gl = q('[data-tb-gl]'), hud = q('[data-tb-hud]'); if (gl && hud && this.solid && this.bound) this.drawSim(gl, hud, t);
+      var gl = q('[data-tb-gl]'), hud = q('[data-tb-hud]'); if (gl && hud && this.solid && this.bound) { if (ui.pull) this.reach(3); this.drawSim(gl, hud, t, dt); }
     }
   }
   renderVals() {

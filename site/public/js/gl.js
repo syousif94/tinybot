@@ -199,3 +199,19 @@ function tbGLFrame(R,bot,cam,robots,world,hl,pick,fx){
   if(pick){var px=new Uint8Array(4); gl.readPixels(Math.round(pick[0]/cam.W*bw),Math.round((1-pick[1]/cam.H)*bh),1,1,gl.RGBA,gl.UNSIGNED_BYTE,px); gl.bindFramebuffer(gl.FRAMEBUFFER,null); return px[0]>0&&px[0]<=gs.length?{joint:tbGroupJoint(gs[px[0]-1].id),part:px[1]>0&&px[1]<=TB_E.length?tbPartOf(TB_E[px[1]-1]):null}:null;}
   return root;
 }
+// A canvas standing in the 3D scene, so whatever is in front of it covers it. P: its corners, bottom left, bottom right, top left, top right.
+function tbGLText(R,cam,cv,P,alpha,fresh){
+  var gl=R.gl,T=R.txt;
+  if(!T){ var sh=function(t,src){var s=gl.createShader(t);gl.shaderSource(s,src);gl.compileShader(s);return s;},pr=gl.createProgram();
+    gl.attachShader(pr,sh(gl.VERTEX_SHADER,'attribute vec3 aP;attribute vec2 aT;uniform mat4 uVP;varying vec2 vT;void main(){vT=aT;gl_Position=uVP*vec4(aP,1.0);}'));
+    gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,'precision mediump float;varying vec2 vT;uniform sampler2D uS;uniform float uA;void main(){gl_FragColor=texture2D(uS,vT)*uA;}'));
+    gl.bindAttribLocation(pr,0,'aP');gl.bindAttribLocation(pr,1,'aT');gl.linkProgram(pr); if(!gl.getProgramParameter(pr,gl.LINK_STATUS))console.error(gl.getProgramInfoLog(pr));
+    T=R.txt={pr:pr,b:gl.createBuffer(),t:gl.createTexture(),uVP:gl.getUniformLocation(pr,'uVP'),uA:gl.getUniformLocation(pr,'uA')}; fresh=true; }
+  gl.bindTexture(gl.TEXTURE_2D,T.t);
+  if(fresh){ gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,true); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,cv); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false);
+    [[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]].forEach(function(q){gl.texParameteri(gl.TEXTURE_2D,q[0],q[1]);}); }
+  var uv=[[0,1],[1,1],[0,0],[1,0]],d=[],i; for(i=0;i<4;i++)d.push(P[i][0],P[i][1],P[i][2],uv[i][0],uv[i][1]);
+  gl.useProgram(T.pr);gl.uniformMatrix4fv(T.uVP,false,cam.vp);gl.uniform1f(T.uA,alpha);gl.bindBuffer(gl.ARRAY_BUFFER,T.b);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(d),gl.DYNAMIC_DRAW);
+  gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,3,gl.FLOAT,false,20,0);gl.enableVertexAttribArray(1);gl.vertexAttribPointer(1,2,gl.FLOAT,false,20,12);gl.disableVertexAttribArray(2);
+  gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);gl.drawArrays(gl.TRIANGLE_STRIP,0,4);gl.depthMask(true);gl.disable(gl.BLEND);
+}
