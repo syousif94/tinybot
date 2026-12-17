@@ -14,7 +14,7 @@ export const PRICES: Record<string, number> = { bot: 89900, base: 15900, spine: 
 
 /** The colours on the page (TB_COLOR_NAMES in public/js/app.js). */
 export const COLORS: Record<string, string> = {
-  stock: "Stock grey", white: "White", graphite: "Graphite", red: "Red", orange: "Orange", yellow: "Yellow",
+  stock: "Grey", white: "White", graphite: "Graphite", red: "Red", orange: "Orange", yellow: "Yellow",
   green: "Green", blue: "Blue", pink: "Pink", mix: "Mix and match", silver: "Silver metallic",
 };
 

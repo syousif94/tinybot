@@ -147,7 +147,7 @@ try {
   await join_("ann@example.com", { item: "arm", color: "red" }); await join_("ann@example.com", { item: "arm", color: "blue" }); await join_("ann@example.com", { item: "parts", color: "pink" }); await sleep(400);
   assert.equal((await join_("ann@example.com", { item: "yacht" })).status, 400);
   assert.equal((await join_("ann@example.com", { color: "plaid" })).status, 400);
-  assert.match(mail.text, /Fully assembled \(Stock grey\)/); assert.match(mail.text, /1–4 weeks/); assert.doesNotMatch(mail.text, /parts kit is only/);
+  assert.match(mail.text, /Fully assembled \(Grey\)/); assert.match(mail.text, /1–4 weeks/); assert.doesNotMatch(mail.text, /parts kit is only/);
   assert.equal(mails.filter((m) => m.to[0] === "ann@example.com").length, 1, "signing up twice doesn't send twice");
 
   // Confirming: opening the link isn't enough, pressing the button is.
@@ -185,11 +185,11 @@ try {
 
   // The list
   const list = await (await fetch(BASE + "/admin", { headers: { cookie } })).text();
-  assert.match(list, /3 email orders</); assert.match(list, /3 cart orders</); assert.match(list, /2 paid, \$2,014/); assert.match(list, /Pat Buyer<br>pat@example\.com<br>1 Test St, Del Mar, CA 92014, US/); assert.match(list, /3 × Replacement parts \(Blue\): Left gripper/); assert.match(list, /Fully assembled \(Stock grey\)/); assert.match(list, /TinyArm \(Blue\)/); assert.match(list, /3D printed parts kit \(Pink\)/); assert.match(list, /<dt>TinyArm<\/dt><dd>1</); assert.match(list, /ann@example\.com/); assert.match(list, /early@example\.com/); assert.doesNotMatch(list, /class="note"/);
+  assert.match(list, /3 email orders</); assert.match(list, /3 cart orders</); assert.match(list, /2 paid, \$2,014/); assert.match(list, /Pat Buyer<br>pat@example\.com<br>1 Test St, Del Mar, CA 92014, US/); assert.match(list, /3 × Replacement parts \(Blue\): Left gripper/); assert.match(list, /Fully assembled \(Grey\)/); assert.match(list, /TinyArm \(Blue\)/); assert.match(list, /3D printed parts kit \(Pink\)/); assert.match(list, /<dt>TinyArm<\/dt><dd>1</); assert.match(list, /ann@example\.com/); assert.match(list, /early@example\.com/); assert.doesNotMatch(list, /class="note"/);
   assert.match(await (await fetch(BASE + "/admin/orders.csv", { headers: { cookie } })).text(), /paid,1007\.00,"2 × TinyHead/);
   assert.equal((await fetch(BASE + "/admin/orders.csv", { redirect: "manual" })).status, 303);
   await join_("=cmd@example.com");
-  assert.match(await (await fetch(BASE + "/admin/subscribers.csv", { headers: { cookie } })).text(), /"'=cmd@example\.com","Fully assembled \(Stock grey\)",pending/);
+  assert.match(await (await fetch(BASE + "/admin/subscribers.csv", { headers: { cookie } })).text(), /"'=cmd@example\.com","Fully assembled \(Grey\)",pending/);
 
   // Unsubscribing through a Resend broadcast comes back, and signing up again undoes it.
   contacts.get("ann@example.com").unsubscribed = true;

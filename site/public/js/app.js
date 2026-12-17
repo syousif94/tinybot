@@ -1,5 +1,5 @@
 // Page logic: scroll scenes, pointer/keyboard input, colours, thumbnails, UI state.
-var TB_COLORS={white:'#F2F2F2',graphite:'#3A3D42',red:'#E5484D',orange:'#F76B15',yellow:'#F5C518',green:'#30A46C',blue:'#0B6BF2',pink:'#FF5FA2'},TB_COLOR_NAMES={stock:'Stock grey',white:'White',graphite:'Graphite',red:'Red',orange:'Orange',yellow:'Yellow',green:'Green',blue:'Blue',pink:'Pink',mix:'Mix and match',silver:'Silver metallic'};
+var TB_COLORS={white:'#F2F2F2',graphite:'#3A3D42',red:'#E5484D',orange:'#F76B15',yellow:'#F5C518',green:'#30A46C',blue:'#0B6BF2',pink:'#FF5FA2'},TB_COLOR_NAMES={stock:'Grey',white:'White',graphite:'Graphite',red:'Red',orange:'Orange',yellow:'Yellow',green:'Green',blue:'Blue',pink:'Pink',mix:'Mix and match',silver:'Silver metallic'};
 function tbSwatch(c){return c==='mix'?'conic-gradient(#E5484D, #F5C518, #30A46C, #0B6BF2, #FF5FA2, #E5484D)':c==='silver'?'linear-gradient(135deg, #F4F5F7 0%, #8E939B 45%, #E3E5E8 60%, #6F747C 100%)':TB_COLORS[c]||'#8A9096';}
 // What can be ordered. The ids, and the colours', are checked against src/items.ts by the tests.
 var TB_ITEMS=[
