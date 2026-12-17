@@ -34,6 +34,8 @@ class Component extends DCLogic {
   halt(msg) { var S = this.S; if (!S) return; this.ui.manualUntil = S.t + 8; S.userTask = false; if (S.steps.length || S.path) { S.steps = []; S.path = null; S.goal = null; } S.arm = null; tbRelease(S); if (S.hold >= 0) S.W.cups[S.hold].claim = S.id; if (msg) S.status = msg; }
   componentDidMount() {
     var self = this;
+    document.addEventListener('click', function (e) { if ((self.state || {}).copen && !e.target.closest('[data-tb-pill]')) self.setState({ copen: false }); });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && (self.state || {}).copen) { self.setState({ copen: false }); document.querySelector('.tb-hue').focus({ preventScroll: true }); } });
     document.addEventListener('click', function (e) { if ((self.state || {}).items && !e.target.closest('[data-tb-items]')) self.setState({ items: false }); });
     document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && (self.state || {}).items) { self.setState({ items: false }); document.querySelector('.tb-pick').focus(); } });
     this.t0 = performance.now(); this.last = this.t0; this.frame = 0;
@@ -223,15 +225,30 @@ class Component extends DCLogic {
     if (ui.hover && ui.mouse && zone !== 'X') { var jt = this.joint(ui.hover), lb = jt.name + '  ' + Math.round(tbJointGet(S.vals, jt)) + (jt.unit === 'mm' ? ' mm' : '°'); g.font = "500 13px -apple-system, 'Inter', sans-serif"; var tw = g.measureText(lb).width;
       g.fillStyle = 'rgba(29,29,31,0.88)'; g.fillRect(ui.mouse[0] + 14, ui.mouse[1] - 28, tw + 14, 22); g.fillStyle = '#FFFFFF'; g.fillText(lb, ui.mouse[0] + 21, ui.mouse[1] - 13); }
   }
+  // Order and the colour: under the hero's menu, shrinking into a pill at the bottom of the window as the page scrolls,
+  // then, once the hardware panel's header is in view, beside its cart button without Order.
+  place(dt, ih, y) {
+    var $ = function (s) { return document.querySelector(s); }, pill = $('[data-tb-pill]'), a = $('[data-tb-slot="hero"]').getBoundingClientRect(), b = $('[data-tb-slot="shop"]').getBoundingClientRect(), vw = document.documentElement.clientWidth;
+    var rest = ih - 68, p = tbSm(y, 0, Math.min(ih * 0.4, 320)), dock = b.top <= rest + (this.docking ? 28 : 16); this.docking = dock;
+    this.dock = this.dock == null || this.still ? +dock : Math.max(0, Math.min(1, this.dock + (dock ? dt : -dt) / 0.35));
+    var d = tbSm(this.dock, 0, 1), mix = function (hero, low, shop) { var v = hero + (low - hero) * p; return v + (shop - v) * d; };
+    var w = mix(a.width, 161, 69), x = mix(a.left, (vw - 161) / 2, b.left), top = mix(a.top, rest, b.top), still = d === 1 || (p === 0 && d === 0), dx = x, dy = top - (ih - 68 + 8 * d);
+    if (still) { var o = pill.parentNode.parentNode.getBoundingClientRect(); dx = x - o.left; dy = top - o.top; } // at rest in the page, it scrolls with it
+    var key = [still, p.toFixed(4), d.toFixed(4), w.toFixed(1), dx.toFixed(1), dy.toFixed(1)].join();
+    if (key !== this.pillKey) { this.pillKey = key; var st = pill.style; st.position = still ? 'absolute' : 'fixed'; st.top = still ? '0' : 'auto'; st.bottom = still ? 'auto' : '16px';
+      st.width = w + 'px'; st.transform = 'translate(' + dx.toFixed(1) + 'px,' + dy.toFixed(1) + 'px)'; st.setProperty('--p', p.toFixed(4)); st.setProperty('--d', d.toFixed(4)); pill.classList.add('tb-placed'); pill.classList.toggle('tb-docked', d === 1); }
+    if ((this.state || {}).copen) { var hues = $('.tb-hues'), hw = hues.offsetWidth; hues.classList.toggle('tb-below', (p < 0.5 || d > 0.5) && ih - top - 52 > hues.offsetHeight + 16);
+      hues.style.left = Math.max(12, Math.min(vw - 12 - hw, x + w - 35 - hw / 2)) - x + 'px'; }
+  }
   tick() {
     var now = performance.now(), dt = Math.min(0.05, (now - this.last) / 1000); this.last = now; this.frame++;
     var q = function (s) { return document.querySelector(s); }, root = q('[data-tb-root]'), sim = q('[data-tb-sim]'), stage = q('[data-tb-stage]'), ui = this.ui, i;
     if (!root || !sim || !this.S) return;
     var ih = window.innerHeight || 880, vh = Math.max(560, ih);
     if (this.vh !== vh) { this.vh = vh; sim.style.height = vh + 'px'; sim.style.marginBottom = -vh + 'px'; }
-    // The pill arrives halfway to the second section.
-    var pose = q('#pose'), pill = q('[data-tb-pill]'), down = !!pose && pose.getBoundingClientRect().top < (pose.offsetTop - q('#top').offsetTop) / 2;
-    if (pill && down !== this.down) { this.down = down; root.classList.toggle('tb-scrolled', down); pill.inert = !down; if (!down && (this.state || {}).copen) this.setState({ copen: false }); }
+    // The logo's glass arrives halfway to the second section.
+    var pose = q('#pose'), down = !!pose && pose.getBoundingClientRect().top < (pose.offsetTop - q('#top').offsetTop) / 2;
+    if (down !== this.down) { this.down = down; root.classList.toggle('tb-scrolled', down); }
     this.still = this.props.motion === false || (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
     var rr = root.getBoundingClientRect(), s = 0, mode = (this.state || {}).mode || 'auto', t = this.still ? 2 : (now - this.t0) / 1000;
     // s counts sections scrolled, whatever their height: 0 the top, 1 kinematics, 2 assemblies, 3 the simulation
@@ -245,6 +262,7 @@ class Component extends DCLogic {
       st.setProperty('--tb-glass', 'rgba(' + L(255, 44) + ',' + L(255, 46) + ',' + L(255, 54) + ',' + (0.55 - 0.13 * dark).toFixed(2) + ')'); st.setProperty('--tb-edge', 'rgba(255,255,255,' + (0.8 - 0.55 * dark).toFixed(2) + ')');
       st.setProperty('--tb-ink', dark > 0.5 ? '#F5F5F7' : '#1D1D1F'); st.setProperty('--tb-sub', dark > 0.5 ? '#DDE6FF' : '#48484A'); }
     var colId = (this.state || {}).color || 'stock'; if (colId !== this.dotCol) { var dot = q('[data-tb-dot]'); if (dot) { this.dotCol = colId; dot.style.background = tbSwatch(colId); } }
+    this.place(dt, ih, -rr.top);
     if (stage && stage !== this.bound) this.bind(stage);
     if (rr.bottom > 0 && rr.top < ih) {
       if (ui.u2 > 0.5) this.stepSim(dt);
@@ -274,8 +292,12 @@ class Component extends DCLogic {
       col: (function () { var o = {}, cur = st.color || 'stock'; Object.keys(TB_COLOR_NAMES).forEach(function (k) { o[k] = { on: k === cur, pick: function () { if (k === 'mix') self.ui.mixSeed = (self.ui.mixSeed || 3) + 5; self.setState({ color: k }); } }; }); return o; })(),
       item: TB_ITEMS.filter(function (x) { return x.id === (st.item || 'bot'); })[0],
       itemsOpen: !!st.items, itemsToggle: function () { self.setState({ items: !(self.state || {}).items }); },
-      items: TB_ITEMS.map(function (x) { return Object.assign({ on: x.id === (st.item || 'bot'), pick: function () { self.setState({ item: x.id, items: false }); document.querySelector('.tb-pick').focus(); } }, x); }),
-      shop: function (e) { e.preventDefault(); self.setState({ copen: false }); document.querySelector('[data-tb-shop]').scrollIntoView({ block: 'center', behavior: self.still ? 'auto' : 'smooth' }); },
+      items: TB_ITEMS.map(function (x) { return Object.assign({ on: x.id === (st.item || 'bot'), pick: function () { self.setState({ item: x.id, items: false }); self.thumbs(); document.querySelector('.tb-pick').focus(); } }, x); }),
+      shop: function (e) { // down to the hardware, with the chosen item's card in view
+        e.preventDefault(); self.setState({ copen: false }); var row = document.querySelector('.tb-rowx'), card = row.querySelector('[data-tb-add="' + ((self.state || {}).item || 'bot') + '"]');
+        while (card.parentNode !== row) card = card.parentNode; row.scrollLeft = card.offsetLeft - row.firstElementChild.offsetLeft;
+        var shop = document.querySelector('[data-tb-shop]'); // below the logo if it's too tall to center
+        shop.scrollIntoView({ block: shop.offsetHeight > window.innerHeight - 168 ? 'start' : 'center', behavior: self.still ? 'auto' : 'smooth' }); },
       parts: ['base', 'spine', 'clav', 'head', 'arm', 'grip'].map(function (k) { return { label: parts[k][0], on: k === part, off: k !== part, pick: function () { self.setState({ part: k }); } }; }),
       partName: parts[part][0], partText: parts[part][1]
     };

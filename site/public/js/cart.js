@@ -1,4 +1,4 @@
-// The cart. The + on a hardware card adds to it and the hero's Order opens it; its button grows the hardware panel into a full-height cart.
+// The cart. The + on a hardware card adds to it; its button grows the hardware panel into a full-height cart.
 // It's kept in this browser. The Worker sets the prices and sends the buyer to Stripe (src/orders.ts).
 var TBCart = (function () {
   var KEY = 'tinybot-cart', MAX = 50, $ = function (s) { return document.querySelector(s); };
@@ -113,8 +113,6 @@ var TBCart = (function () {
     c.n.setAttribute('aria-live', 'polite'); b.setAttribute('role', 'group'); b.setAttribute('aria-label', name);
     b.appendChild(c.less); b.appendChild(c.n); b.appendChild(c.more); cards.push(c);
   });
-  // The hero's Order puts its item in the cart, unless it's there already, and opens it.
-  $('[data-tb-buy]').addEventListener('click', function () { var id = picked.getAttribute('data-item'); if (!find(id)) add(id); show(); });
 
   form.id = 'tb-cart-form';
   form.addEventListener('submit', function (e) {

@@ -6,7 +6,6 @@ a.tb-ink{color:#FFFFFF}a.tb-ink:hover{background:#3A3A3C}
 a.tb-line{color:var(--tb-ink)}a.tb-line:hover{background:rgba(127,127,127,0.22)}
 [data-tb-root] .tb-rowx:focus-visible{outline:3px solid #0071E3;outline-offset:2px}
 a.tb-row{color:var(--tb-ink)}a.tb-row:hover{background:rgba(127,127,127,0.16)}
-button.tb-buy:hover{background:#3A3A3C}
 button.tb-sw[aria-pressed="true"]{box-shadow:0 0 0 3px #0071E3}
 .tb-rowx::-webkit-scrollbar{height:6px}.tb-rowx::-webkit-scrollbar-thumb{background:rgba(127,127,127,0.5);border-radius:3px}
 button.tb-opt{background:transparent;color:var(--tb-ink)}button.tb-opt:hover{background:rgba(127,127,127,0.22)}
@@ -15,27 +14,41 @@ a:focus-visible,button:focus-visible{outline:3px solid #0071E3;outline-offset:2p
 sc-if,sc-for{display:contents}
 sc-if[hidden]{display:none}
 
-/* Halfway to the second section, js/app.js adds tb-scrolled: glass fades in behind the icon and name, and the order pill rises at the bottom */
+/* Halfway to the second section, js/app.js adds tb-scrolled: glass fades in behind the icon and name */
 .tb-home{position:relative;isolation:isolate;pointer-events:auto;display:flex;align-items:center;gap:10px;border-radius:12px;text-decoration:none;font-size:18px;font-weight:600;letter-spacing:-0.02em}
 .tb-home img{display:block;width:44px;height:44px;border-radius:22.5%;background:#3B8EF5;transition:border-radius 0.25s}
 .tb-scrolled .tb-home img{border-radius:50%}
 .tb-home::before{content:'';position:absolute;z-index:-1;inset:-6px -18px -6px -6px;border-radius:980px;box-sizing:border-box;border:1px solid var(--tb-edge);background:var(--tb-glass);-webkit-backdrop-filter:blur(26px) saturate(190%);backdrop-filter:blur(26px) saturate(190%);box-shadow:0 14px 44px rgba(0,0,0,0.16);opacity:0;transition:opacity 0.25s}
 .tb-scrolled .tb-home::before{opacity:1}
-.tb-pill{position:fixed;left:0;right:0;bottom:16px;margin:0 auto;width:fit-content;max-width:calc(100% - 32px);opacity:0;visibility:hidden;transform:translateY(10px);transition:opacity 0.25s,transform 0.25s,visibility 0.25s,background 0.3s,color 0.3s,border-color 0.3s}
-.tb-scrolled .tb-pill{opacity:1;visibility:visible;transform:none}
-@media (prefers-reduced-motion:reduce){.tb-pill,.tb-home::before,.tb-home img{transition:none}}
+@media (prefers-reduced-motion:reduce){.tb-home::before,.tb-home img{transition:none}}
+/* Order and the colour. One control in three places: full width under the hero's menu, a pill at the bottom of the window, and in the
+   hardware panel, where only the colour is left. place() in js/app.js moves it and sets --p (hero 0, pill 1) and --d (hardware 1). */
+[data-tb-shop]{scroll-margin-top:84px}
+.tb-slot{width:100%;max-width:460px;height:52px;margin-top:-12px}
+.tb-pill{--p:0;--d:0;--g:calc(var(--p)*(1 - var(--d)));position:absolute;z-index:4;left:0;top:0;box-sizing:border-box;height:calc(52px - 8px*var(--d));padding:0 calc(4px*var(--g)) 0 calc(8px*var(--g));display:flex;align-items:center;gap:calc((8px - 4px*var(--p))*(1 - var(--d)));pointer-events:auto;color:var(--tb-ink)}
+.tb-pill:not(.tb-placed){visibility:hidden}
+.tb-pill::before,.tb-hue::before{content:'';position:absolute;z-index:-1;inset:0;box-sizing:border-box;border-radius:980px;border:1px solid var(--tb-edge);background:var(--tb-glass);-webkit-backdrop-filter:blur(26px) saturate(190%);backdrop-filter:blur(26px) saturate(190%);pointer-events:none}
+.tb-pill::before{opacity:var(--g);box-shadow:inset 0 1px 0 rgba(255,255,255,0.55),0 14px 44px rgba(0,0,0,0.16)}
+.tb-hue::before{opacity:calc(1 - var(--p));box-shadow:0 0 0 1px rgba(0,0,0,0.12),0 14px 44px rgba(0,0,0,0.1)}
+.tb-go{flex:1 1 0;min-width:0;height:calc(52px - 16px*var(--p));display:flex;align-items:center;justify-content:center;overflow:hidden;border-radius:980px;background:#1D1D1F;text-decoration:none;white-space:nowrap;font-size:calc(16px - 2px*var(--p));font-weight:500;opacity:calc(1 - 1.6*var(--d))}
+.tb-docked .tb-go{visibility:hidden}
+.tb-hue{position:relative;flex:none;box-sizing:border-box;width:calc(198px - 129px*var(--p));height:calc(52px - 8px*var(--p));display:flex;align-items:center;padding:0 calc(16px - 4px*var(--p)) 0 calc(13px - 4px*var(--p));border:0;border-radius:980px;background:rgba(127,127,127,calc(0.18*var(--d)));color:inherit;cursor:pointer;font:500 16px -apple-system,BlinkMacSystemFont,'Inter',sans-serif;text-align:left}
+.tb-hue:hover{background:rgba(127,127,127,0.22)}
+.tb-hue-name{flex:1 1 0;min-width:0;margin:0 8px 0 calc(10px*(1 - var(--p)));overflow:hidden;white-space:nowrap;opacity:calc(1 - 2*var(--p))}
+.tb-hues{position:absolute;bottom:calc(100% + 8px);width:min(332px,calc(100vw - 24px));box-sizing:border-box;display:flex;flex-wrap:wrap;justify-content:center;gap:8px;padding:12px;border-radius:26px;background:#FFFFFF;box-shadow:0 0 0 1px rgba(0,0,0,0.1),0 20px 60px rgba(0,0,0,0.22)}
+.tb-hues.tb-below{bottom:auto;top:calc(100% + 8px)}
 .tb-glass{position:sticky;bottom:88px;align-self:flex-start;max-width:340px;box-sizing:border-box;display:flex;flex-direction:column;gap:6px;padding:14px 18px;border-radius:22px;border:1px solid var(--tb-edge);background:var(--tb-glass);-webkit-backdrop-filter:blur(26px) saturate(190%);backdrop-filter:blur(26px) saturate(190%);box-shadow:0 14px 44px rgba(0,0,0,0.16)}
 /* Order form */
 .tb-field{box-sizing:border-box;width:100%;border:1px solid var(--tb-edge);background:var(--tb-glass);-webkit-backdrop-filter:blur(26px) saturate(190%);backdrop-filter:blur(26px) saturate(190%);box-shadow:0 0 0 1px rgba(0,0,0,0.12),0 14px 44px rgba(0,0,0,0.1)}
-.tb-order{display:flex;align-items:center;gap:4px;padding:6px 8px 6px 4px;border-radius:980px}
-.tb-buy{flex:none;height:48px;padding:0 22px;border:0;border-radius:980px;background:#1D1D1F;color:#FFFFFF;cursor:pointer;white-space:nowrap;font:500 16px -apple-system,BlinkMacSystemFont,'Inter',sans-serif}
-.tb-pick{flex:1;min-width:0;display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:52px;padding:4px 10px 4px 18px;border:0;background:transparent;border-radius:30px;color:var(--tb-ink);font:400 17px -apple-system,BlinkMacSystemFont,'Inter',sans-serif;text-align:left;cursor:pointer}
+.tb-order{display:flex;align-items:center;gap:4px;padding:4px;border-radius:980px}
+.tb-pick{flex:1;min-width:0;display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:52px;padding:4px 18px 4px 14px;border:0;background:transparent;border-radius:30px;color:var(--tb-ink);font:400 17px -apple-system,BlinkMacSystemFont,'Inter',sans-serif;text-align:left;cursor:pointer}
+.tb-pick canvas{display:block;flex:none;width:72px;height:54px}.tb-pick canvas[data-tb-thumb="none"]{display:none}
 .tb-menu{position:absolute;z-index:5;left:0;right:0;top:calc(100% + 6px);max-height:min(290px,38vh);overflow-y:auto;overscroll-behavior:contain;box-sizing:border-box;padding:6px;border-radius:26px;background:#FFFFFF;box-shadow:0 0 0 1px rgba(0,0,0,0.1),0 20px 60px rgba(0,0,0,0.22);color:#1D1D1F;--tb-sub:#48484A}
 .tb-item{display:flex;align-items:center;gap:12px;width:100%;min-height:56px;padding:4px 14px 4px 8px;border:0;border-radius:20px;background:transparent;color:inherit;font:400 16px -apple-system,BlinkMacSystemFont,'Inter',sans-serif;text-align:left;cursor:pointer}
 .tb-item:hover{background:rgba(127,127,127,0.12)}.tb-item[aria-pressed="true"]{background:rgba(0,113,227,0.12)}
 .tb-item canvas{display:block;width:64px;height:48px;flex-shrink:0}
 /* Narrow screens: the hero figure stands above the copy (js/app.js reads where the copy starts) */
-@media (max-width:899px){#top{justify-content:flex-start!important;padding-top:clamp(230px,44vh,460px)!important}#pose,#parts{padding-top:300px!important}.tb-pick{padding-left:14px;gap:6px}.tb-buy{padding:0 18px}}
+@media (max-width:899px){#top{justify-content:flex-start!important;padding-top:clamp(230px,44vh,460px)!important}#pose,#parts{padding-top:300px!important}.tb-pick{gap:8px}}
 /* Cart: its button in the hardware panel, and the panel grown to full height (js/cart.js) */
 .tb-cartbtn{position:relative;display:flex;align-items:center;justify-content:center;width:44px;height:44px;border:0;border-radius:50%;background:rgba(127,127,127,0.18);color:inherit;cursor:pointer;padding:0}
 .tb-cartbtn:hover{background:rgba(127,127,127,0.3)}
