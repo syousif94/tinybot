@@ -231,7 +231,7 @@ class Component extends DCLogic {
     if (pill && down !== this.down) { this.down = down; root.classList.toggle('tb-scrolled', down); pill.inert = !down; if (!down && (this.state || {}).copen) this.setState({ copen: false }); }
     this.still = this.props.motion === false || (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
     var rr = root.getBoundingClientRect(), s = 0, mode = (this.state || {}).mode || 'auto', t = this.still ? 2 : (now - this.t0) / 1000;
-    // s counts the places the page snaps to (see site.css): 0 the top, 1 kinematics, 2 assemblies, 3 the simulation
+    // s counts sections scrolled, whatever their height: 0 the top, 1 kinematics, 2 assemblies, 3 the simulation
     var y = -rr.top, y0 = 0, rest = ['#pose', '#parts', '#sim'].map(function (id) { return q(id).offsetTop; });
     if (rr.height - ih > 120 && y > 0) for (i = 0; i < 3; i++) { if (y <= rest[i] || i === 2) { s = i + (y - y0) / (rest[i] - y0); break; } y0 = rest[i]; }
     ui.u1 = tbSm(s, 0.1, 0.8); ui.ux = tbSm(s, 1.2, 1.8); ui.uxo = tbSm(s, 2.1, 2.5); ui.ex = ui.ux * (1 - ui.uxo); ui.u2 = tbSm(s, 2.2, 2.8); ui.env = tbSm(s, 2.4, 2.9);

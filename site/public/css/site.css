@@ -77,10 +77,8 @@ sc-if[hidden]{display:none}
 .tb-entry{grid-template-columns:72px minmax(0,1fr) auto;gap:12px;padding:14px 0}.tb-line-pic{width:72px;height:54px}.tb-line-mid,.tb-line-end{font-size:16px}.tb-line-sub{font-size:13px}}
 @media (prefers-reduced-motion:reduce){.tb-bump{animation:none}}
 
-/* Each section snaps to the top of the screen. The simulation's is a fifth of a screen short, less the hardware section's 96px
+/* Each section is one screen tall. The simulation's is a fifth of a screen short, less the hardware section's 96px
    top padding, so the hardware panel covers the bottom fifth. lvh and svh keep sizes still when a phone's address bar hides. */
-@media (min-height:560px){html{scroll-snap-type:y mandatory}}
-[data-tb-sec]{scroll-snap-align:start;min-height:max(560px,100lvh)}
+[data-tb-sec]{min-height:max(560px,100lvh)}
 #top{min-height:max(560px,100svh)}#sim{min-height:calc(max(560px,100lvh)*0.8 - 96px)}#get{min-height:0}
-#pose,#parts,#sim{scroll-snap-stop:always}
 [data-tb-sec]{--tb-foot:64px}@media (max-width:899px){[data-tb-sec]{--tb-foot:92px}} /* clear of the order pill */
