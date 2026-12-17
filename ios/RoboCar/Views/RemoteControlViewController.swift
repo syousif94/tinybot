@@ -24,6 +24,8 @@ final class RemoteControlViewController: PanelViewController {
     private let mapToggleButton = UIButton(type: .system)
     private let joystickView = JoystickView()
     private static let joystickSize: CGFloat = 132
+    private lazy var joystickBesideControls = joystickView.bottomAnchor.constraint(equalTo: bottomControls.bottomAnchor)
+    private lazy var joystickAboveControls = joystickView.bottomAnchor.constraint(equalTo: bottomControls.topAnchor, constant: -12)
     private var joystickVector: (x: Float, y: Float)?
     private var joystickTimer: Timer?
     private var showingMesh = false
@@ -182,6 +184,16 @@ final class RemoteControlViewController: PanelViewController {
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         updateContentLayoutIfNeeded()
+        updateJoystickPlacement()
+    }
+
+    /// The joystick sits beside the toolbar, or above it where the route buttons leave no room.
+    private func updateJoystickPlacement() {
+        let width = bottomControls.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize).width
+        let beside = bottomControls.frame.minX + width + 12 <= joystickView.frame.minX
+        guard beside != joystickBesideControls.isActive else { return }
+        (beside ? joystickAboveControls : joystickBesideControls).isActive = false
+        (beside ? joystickBesideControls : joystickAboveControls).isActive = true
     }
 
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
@@ -317,7 +329,6 @@ final class RemoteControlViewController: PanelViewController {
         }
         setupNLCommandBar()
         NSLayoutConstraint.activate([
-            bottomControls.centerXAnchor.constraint(equalTo: view.centerXAnchor),
             bottomControls.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -12),
             buttons.topAnchor.constraint(equalTo: bottomControls.contentView.topAnchor, constant: 8),
             buttons.bottomAnchor.constraint(equalTo: bottomControls.contentView.bottomAnchor, constant: -8),
@@ -338,7 +349,11 @@ final class RemoteControlViewController: PanelViewController {
             mapView.topAnchor.constraint(equalTo: cameraVideoView.bottomAnchor),
             mapView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             mapView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            mapView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+            mapView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+
+            // Right to the edges: upright, a side safe area only guards the camera and clock at the top.
+            bottomControls.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 12),
+            joystickView.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -12)
         ]
 
         wideContentConstraints = [
@@ -354,7 +369,10 @@ final class RemoteControlViewController: PanelViewController {
             mapView.topAnchor.constraint(equalTo: cameraVideoView.topAnchor),
             mapView.leadingAnchor.constraint(equalTo: cameraVideoView.trailingAnchor),
             mapView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            mapView.bottomAnchor.constraint(equalTo: cameraVideoView.bottomAnchor)
+            mapView.bottomAnchor.constraint(equalTo: cameraVideoView.bottomAnchor),
+
+            bottomControls.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 12),
+            joystickView.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -12)
         ]
         NSLayoutConstraint.activate([
             meshVoxelView.topAnchor.constraint(equalTo: mapView.topAnchor),
@@ -371,8 +389,7 @@ final class RemoteControlViewController: PanelViewController {
             mapToggleButton.widthAnchor.constraint(equalToConstant: 44),
             mapToggleButton.heightAnchor.constraint(equalToConstant: 44),
 
-            joystickView.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -16),
-            joystickView.bottomAnchor.constraint(equalTo: bottomControls.topAnchor, constant: -12),
+            joystickBesideControls,
             joystickView.widthAnchor.constraint(equalToConstant: Self.joystickSize),
             joystickView.heightAnchor.constraint(equalToConstant: Self.joystickSize),
         ])
@@ -1133,7 +1150,9 @@ final class RemoteControlViewController: PanelViewController {
                 precondition(abs(mapView.frame.maxY - view.bounds.maxY) < 1)
                 precondition(abs(mapView.frame.maxX - view.bounds.maxX) < 1)
                 precondition(abs(cameraVideoView.frame.minX - view.bounds.minX) < 1)
-                precondition(mapView.frame.intersects(bottomControls.frame))
+                precondition(abs(bottomControls.frame.minX - view.bounds.minX - view.safeAreaInsets.left * (usesWideContentLayout ? 1 : 0) - 12) < 1, "The toolbar sits at the leading edge")
+                precondition(abs(joystickView.frame.maxY - bottomControls.frame.maxY) < 1 || joystickView.frame.maxY <= bottomControls.frame.minY - 11,
+                             "The joystick sits beside the toolbar, or above it when there is no room")
                 precondition(meshVoxelView.frame == mapView.frame)
                 precondition(!mapView.showsCompass && !mapCompassView.isHidden)
                 precondition(abs(mapToggleButton.frame.midY - mapCompassView.frame.midY) < 1)
