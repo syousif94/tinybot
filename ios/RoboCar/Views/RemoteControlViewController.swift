@@ -353,7 +353,8 @@ final class RemoteControlViewController: PanelViewController {
 
             // Right to the edges: upright, a side safe area only guards the camera and clock at the top.
             bottomControls.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 12),
-            joystickView.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -12)
+            joystickView.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -12),
+            mapCompassView.trailingAnchor.constraint(equalTo: mapView.trailingAnchor)
         ]
 
         wideContentConstraints = [
@@ -372,7 +373,9 @@ final class RemoteControlViewController: PanelViewController {
             mapView.bottomAnchor.constraint(equalTo: cameraVideoView.bottomAnchor),
 
             bottomControls.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 12),
-            joystickView.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -12)
+            joystickView.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -12),
+            // The map reaches the top here, so the compass keeps clear of the clock beside it.
+            mapCompassView.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor)
         ]
         NSLayoutConstraint.activate([
             meshVoxelView.topAnchor.constraint(equalTo: mapView.topAnchor),
@@ -381,7 +384,6 @@ final class RemoteControlViewController: PanelViewController {
             meshVoxelView.bottomAnchor.constraint(equalTo: mapView.bottomAnchor),
 
             mapCompassView.topAnchor.constraint(equalTo: mapView.topAnchor),
-            mapCompassView.trailingAnchor.constraint(equalTo: mapView.trailingAnchor),
             mapCompassView.widthAnchor.constraint(equalToConstant: MapCompassView.compassInset * 2),
             mapCompassView.heightAnchor.constraint(equalToConstant: MapCompassView.compassInset * 2),
             mapToggleButton.centerYAnchor.constraint(equalTo: mapCompassView.centerYAnchor),
@@ -1159,7 +1161,7 @@ final class RemoteControlViewController: PanelViewController {
                 precondition(mapToggleButton.frame.maxX <= mapCompassView.frame.minX + 1 && mapToggleButton.frame.minX >= mapView.frame.minX)
                 precondition(mapView.frame.contains(joystickView.frame) && joystickView.isUserInteractionEnabled)
                 precondition(!joystickView.frame.intersects(bottomControls.frame) && !joystickView.frame.intersects(mapToggleButton.frame))
-                precondition(abs(mapView.frame.maxX - mapCompassView.frame.midX - MapCompassView.compassInset) < 1)
+                precondition(abs(mapView.frame.maxX - view.safeAreaInsets.right * (usesWideContentLayout ? 1 : 0) - mapCompassView.frame.midX - MapCompassView.compassInset) < 1)
                 precondition(mapToggleButton.configuration?.title == "3D")
                 mapViewToggleTapped()
                 precondition(mapView.isHidden && !meshVoxelView.isHidden && !mapCompassView.isHidden)
