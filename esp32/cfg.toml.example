@@ -1,0 +1,5 @@
+# WiFi Configuration
+# Replace with your actual WiFi credentials
+
+wifi_ssid = "**"
+wifi_password = "***"
