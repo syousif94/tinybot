@@ -31,14 +31,16 @@ The robot is tall for its wheelbase, so a sudden change in forward power tips it
 
 ## Flashing the Board's Firmware (Mac)
 
-On Mac, Settings has a **Firmware** page (under Robot on the controller, and on the brain's ESP32 Board page). Connect the board's USB port to the Mac. The page lists the USB serial ports it finds, with the firmware version each board reports (boards running firmware older than 0.2.0 do not report one). Select a board and choose **Flash Firmware** to write the image included with the app, or **Choose File…** for another merged `.bin`. The page shows progress, checks what was written against the image and restarts the board. The board's saved Wi-Fi network and radio mode are kept.
+On Mac, Settings has a **Firmware** page (under Robot on the controller, and on the brain's ESP32 Board page). Connect the board's USB port to the Mac. The page lists the USB serial ports it finds, with the firmware version each board reports (boards running firmware older than 0.2.0 do not report one). Select a board and choose **Flash Firmware** to write the image included with the app, or **Choose File…** for another merged `.bin`. **From GitHub** lists the firmware releases of github.com/syousif94/tinybot, marking those newer than the included image; selecting one downloads it (once) and uses it. The page shows progress, checks what was written against the image and restarts the board. The board's saved Wi-Fi network and radio mode are kept.
 
 If the board does not enter its bootloader by itself, hold BOOT, tap RESET (EN), release BOOT, and flash again. Close any serial monitor first: only one program can use the port.
+
+To publish firmware, attach `tinybot-esp32-<version>.bin` from `esp32/dist` to a GitHub release (tagged `firmware-v<version>`); the app lists every published release that has such a file, and only downloads from this repository's release files.
 
 The included image is `esp32/dist/tinybot-esp32-<version>.bin`, built by `esp32/scripts/build-release.sh` and bundled as the `dist` folder. The flasher speaks the ESP32 ROM bootloader protocol directly (`RoboCar/Firmware/ESP32Flasher.swift`), so nothing else needs installing. Its protocol code is checked against a simulated chip, without the app or a board:
 
 ```sh
-xcrun swiftc RoboCar/Firmware/ESP32Flasher.swift Tests/ESP32FlasherChecks.swift -o /tmp/tinybot-flasher-checks
+xcrun swiftc RoboCar/Firmware/ESP32Flasher.swift RoboCar/Firmware/FirmwareReleases.swift Tests/ESP32FlasherChecks.swift -o /tmp/tinybot-flasher-checks
 /tmp/tinybot-flasher-checks
 ```
 

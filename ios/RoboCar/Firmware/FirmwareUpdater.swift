@@ -15,6 +15,9 @@ final class FirmwareUpdater: NSObject, UIDocumentPickerDelegate {
     private var stage: ESP32Flasher.Stage?
     private var result: (text: String, isError: Bool)?
     private var timer: Timer?
+    private var releases: [FirmwareReleases.Release] = []
+    private var releaseStatus: String? = "Checking GitHub…"
+    private var downloading: String?
     private weak var page: SettingsListController?
 
     static func makePage() -> SettingsListController {
@@ -24,6 +27,7 @@ final class FirmwareUpdater: NSObject, UIDocumentPickerDelegate {
         page.navigationItem.largeTitleDisplayMode = .never
         updater.page = page
         updater.scan()
+        updater.fetchReleases()
         updater.timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak updater] timer in
             guard let updater, updater.page != nil else { return timer.invalidate() }
             updater.scan()
@@ -45,8 +49,68 @@ final class FirmwareUpdater: NSObject, UIDocumentPickerDelegate {
 
     /// "0.2.0" from "tinybot-esp32-0.2.0.bin".
     private static func version(of url: URL) -> String? {
-        let name = url.deletingPathExtension().lastPathComponent
-        return name.hasPrefix("tinybot-esp32-") ? String(name.dropFirst("tinybot-esp32-".count)) : nil
+        FirmwareReleases.version(ofFileNamed: url.lastPathComponent)
+    }
+
+    // MARK: - GitHub releases
+
+    private func fetchReleases() {
+        var request = URLRequest(url: FirmwareReleases.listURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
+        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        URLSession.shared.dataTask(with: request) { [weak self] data, response, error in
+            let status = (response as? HTTPURLResponse)?.statusCode
+            let found = status == 200 ? FirmwareReleases.parse(data ?? Data()) : []
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.releases = found
+                self.releaseStatus = if let error { "Could not reach GitHub: \(error.localizedDescription)" }
+                    else if status != 200 { "GitHub answered with error \(status ?? 0). Try again later." }
+                    else if found.isEmpty { "No firmware releases yet." }
+                    else { nil }
+                self.page?.reload()
+            }
+        }.resume()
+    }
+
+    /// Selects a release, downloading it first if it is not on this Mac yet.
+    private func use(_ release: FirmwareReleases.Release) {
+        guard stage == nil, downloading == nil else { return }
+        let file = FirmwareReleases.cachedFile(for: release)
+        if FirmwareReleases.isDownloaded(release) {
+            chosenImage = file
+            result = nil
+            page?.reload()
+            return
+        }
+        downloading = release.version
+        releaseStatus = nil
+        page?.reload()
+        URLSession.shared.downloadTask(with: release.url) { [weak self] temporary, response, error in
+            var failure = error?.localizedDescription
+            if failure == nil {
+                do {
+                    guard let temporary, (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+                    let bytes = [UInt8](try Data(contentsOf: temporary))
+                    guard bytes.count == release.size else { throw URLError(.cannotDecodeContentData) }
+                    _ = try ESP32Flasher.flashSize(ofImage: bytes)
+                    try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    try Data(bytes).write(to: file, options: .atomic)
+                } catch {
+                    failure = error.localizedDescription
+                }
+            }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.downloading = nil
+                if let failure {
+                    self.releaseStatus = "Could not download \(release.version): \(failure)"
+                } else if self.stage == nil {
+                    self.chosenImage = file
+                    self.result = nil
+                }
+                self.page?.reload()
+            }
+        }.resume()
     }
 
     // MARK: - Boards
@@ -104,7 +168,9 @@ final class FirmwareUpdater: NSObject, UIDocumentPickerDelegate {
         var firmware: [SettingsRow] = []
         if let image {
             let title = Self.version(of: image).map { "TinyBot firmware \($0)" } ?? image.lastPathComponent
-            firmware.append(SettingsRow(title: title, subtitle: chosenImage == nil ? "Included with this app" : image.lastPathComponent,
+            let fromGitHub = image.deletingLastPathComponent() == FirmwareReleases.cachedFile(for: .init(version: "", fileName: "", url: image, size: 0)).deletingLastPathComponent()
+            let source = chosenImage == nil ? "Included with this app" : fromGitHub ? "Downloaded from GitHub" : image.lastPathComponent
+            firmware.append(SettingsRow(title: title, subtitle: source,
                                         icon: "memorychip", color: .systemIndigo, selectable: false))
         } else {
             firmware.append(SettingsRow(title: "No Firmware Included", icon: "memorychip", color: .systemGray, selectable: false))
@@ -120,6 +186,30 @@ final class FirmwareUpdater: NSObject, UIDocumentPickerDelegate {
         }
         sections.append(SettingsSection(header: "Firmware", rows: firmware))
 
+        let bundledVersion = Self.bundledImage.flatMap { Self.version(of: $0) }
+        let sizes = ByteCountFormatter()
+        sizes.countStyle = .file
+        let releaseRows = releases.prefix(6).map { release in
+            let selected = chosenImage == FirmwareReleases.cachedFile(for: release)
+            let newer = bundledVersion.map { FirmwareReleases.isVersion(release.version, newerThan: $0) } ?? true
+            let date = release.published.map { $0.formatted(date: .abbreviated, time: .omitted) }
+            let state = downloading == release.version ? "Downloading…"
+                : FirmwareReleases.isDownloaded(release) ? "Downloaded" : sizes.string(fromByteCount: Int64(release.size))
+            var row = SettingsRow(title: "TinyBot firmware \(release.version)",
+                                  subtitle: [newer ? "Newer than the included firmware" : nil, date, state].compactMap { $0 }.joined(separator: " · "),
+                                  icon: "arrow.down.circle.fill", color: newer ? .systemBlue : .systemGray, checked: selected) { [weak self] in self?.use(release) }
+            row.selectable = !flashing && downloading == nil
+            return row
+        }
+        let releaseFooter = releaseStatus ?? "Releases of github.com/\(FirmwareReleases.repository). Select one to download and use it."
+        if releaseRows.isEmpty {
+            var none = SettingsRow(title: releaseStatus == "Checking GitHub…" ? "Checking…" : "None Available", selectable: false)
+            none.disabled = true
+            sections.append(SettingsSection(header: "From GitHub", rows: [none], footer: releaseStatus == "Checking GitHub…" ? nil : releaseFooter))
+        } else {
+            sections.append(SettingsSection(header: "From GitHub", rows: Array(releaseRows), footer: releaseFooter))
+        }
+
         let title = switch stage {
         case .connecting: "Connecting…"
         case .erasing: "Erasing…"
@@ -129,7 +219,7 @@ final class FirmwareUpdater: NSObject, UIDocumentPickerDelegate {
         case nil: "Flash Firmware"
         }
         var flash = SettingsRow(title: title, tint: true) { [weak self] in self?.confirmFlash() }
-        if flashing || selectedPort == nil || image == nil {
+        if flashing || downloading != nil || selectedPort == nil || image == nil {
             flash.disabled = true
             flash.selectable = false
             flash.action = nil

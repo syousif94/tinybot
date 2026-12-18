@@ -4,7 +4,7 @@ import Foundation
 // Flashes an image into a pretend ESP32: a pseudo-terminal whose other end
 // answers the ROM bootloader protocol the way the chip does.
 //
-//   xcrun swiftc RoboCar/Firmware/ESP32Flasher.swift Tests/ESP32FlasherChecks.swift -o /tmp/tinybot-flasher-checks
+//   xcrun swiftc RoboCar/Firmware/ESP32Flasher.swift RoboCar/Firmware/FirmwareReleases.swift Tests/ESP32FlasherChecks.swift -o /tmp/tinybot-flasher-checks
 //   /tmp/tinybot-flasher-checks
 
 final class FakeESP32: @unchecked Sendable {
@@ -101,6 +101,25 @@ struct ESP32FlasherChecks {
         check(ESP32Flasher.version(inConsoleOutput: "\r\nversion\r\n\nTinyBot firmware 0.2.0 (two_motor)\r\n") == "0.2.0 (two_motor)", "version line")
         check(ESP32Flasher.version(inConsoleOutput: "TinyBot firmware 0.2") == nil, "a cut-off version line is not a version")
         check(ESP32Flasher.version(inConsoleOutput: "Unknown command: 'version'") == nil, "other firmware has no version")
+
+        // GitHub's release list: firmware files only, newest version first.
+        let listing = """
+        [{"tag_name":"firmware-v0.2.0","draft":false,"prerelease":false,"published_at":"2026-12-18T22:00:00Z","assets":[
+            {"name":"tinybot-esp32-0.2.0.bin","size":1008848,"browser_download_url":"https://github.com/syousif94/tinybot/releases/download/firmware-v0.2.0/tinybot-esp32-0.2.0.bin"},
+            {"name":"notes.txt","size":10,"browser_download_url":"https://github.com/syousif94/tinybot/releases/download/firmware-v0.2.0/notes.txt"}]},
+         {"tag_name":"firmware-v0.10.0","draft":false,"prerelease":false,"published_at":"2027-01-02T00:00:00Z","assets":[
+            {"name":"tinybot-esp32-0.10.0.bin","size":5,"browser_download_url":"https://github.com/syousif94/tinybot/releases/download/firmware-v0.10.0/tinybot-esp32-0.10.0.bin"}]},
+         {"tag_name":"firmware-v0.9.0","draft":true,"prerelease":false,"assets":[
+            {"name":"tinybot-esp32-0.9.0.bin","size":5,"browser_download_url":"https://github.com/syousif94/tinybot/releases/download/firmware-v0.9.0/tinybot-esp32-0.9.0.bin"}]},
+         {"tag_name":"firmware-v0.8.0","draft":false,"prerelease":false,"assets":[
+            {"name":"tinybot-esp32-0.8.0.bin","size":5,"browser_download_url":"https://example.com/tinybot-esp32-0.8.0.bin"}]},
+         {"tag_name":"v1.0","draft":false,"prerelease":false,"assets":[]}]
+        """
+        let releases = FirmwareReleases.parse(Data(listing.utf8))
+        check(releases.map(\.version) == ["0.10.0", "0.2.0"], "firmware releases, newest first, without drafts or files hosted elsewhere")
+        check(releases.last?.size == 1_008_848 && releases.last?.published != nil, "a release carries its size and date")
+        check(FirmwareReleases.parse(Data("{\"message\":\"rate limited\"}".utf8)).isEmpty, "an error reply has no releases")
+        check(FirmwareReleases.version(ofFileNamed: "tinybot-esp32-.bin") == nil && FirmwareReleases.version(ofFileNamed: "other.bin") == nil, "other files are not firmware")
 
         // An image laid out like a merged one: bootloader, partition table, app, blank between.
         var image = [UInt8](repeating: 0xFF, count: 0x12000)
