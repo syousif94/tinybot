@@ -31,10 +31,8 @@ struct StoreLandmarkTool: Tool {
 
     func call(arguments: Arguments) async throws -> String {
         try await MainActor.run {
-            guard NLNavigator.shared.accepts(generation) else { throw CancellationError() }
-            SceneLandmarkStore.shared.add(name: arguments.name, x: Float(arguments.x), y: Float(arguments.y))
+            try NLNavigator.shared.storeLandmark(name: arguments.name, x: arguments.x, y: arguments.y, generation: generation)
         }
-        return "Stored '\(arguments.name)' at (\(String(format: "%.1f", arguments.x)), \(String(format: "%.1f", arguments.y)))."
     }
 }
 
@@ -57,17 +55,9 @@ struct NavigateToGridPointTool: Tool {
     }
 
     func call(arguments: Arguments) async throws -> String {
-        let tx = Float(arguments.x)
-        let ty = Float(arguments.y)
         try await MainActor.run {
-            guard NLNavigator.shared.accepts(generation) else { throw CancellationError() }
-            NotificationCenter.default.post(
-                name: .serverSetNavTarget,
-                object: nil,
-                userInfo: ["x": tx, "y": ty]
-            )
+            try NLNavigator.shared.navigate(x: arguments.x, y: arguments.y, reason: arguments.reason, generation: generation)
         }
-        return "Navigating to (\(String(format: "%.2f", arguments.x)), \(String(format: "%.2f", arguments.y))): \(arguments.reason)"
     }
 }
 
@@ -85,10 +75,8 @@ struct DeclareArrivedTool: Tool {
 
     func call(arguments: Arguments) async throws -> String {
         try await MainActor.run {
-            guard NLNavigator.shared.accepts(generation) else { throw CancellationError() }
-            NLNavigator.shared.arrivalDeclared = true
+            try NLNavigator.shared.declareArrived(message: arguments.message, generation: generation)
         }
-        return arguments.message
     }
 }
 
@@ -125,7 +113,8 @@ final class NLNavigator {
 
     // MARK: - Public API
 
-    func start(command: String, commandID: UUID? = nil, onEvent: ((String, String) -> Void)? = nil) {
+    /// `access` is the cloud model the controller chose for this command; nil runs the on-device model.
+    func start(command: String, commandID: UUID? = nil, access: AIModelAccess? = nil, onEvent: ((String, String) -> Void)? = nil) {
         stop(reason: "Superseded by a new command.")
         generation = UUID()
         let run = generation
@@ -134,9 +123,9 @@ final class NLNavigator {
         isRunning = true
         arrivalDeclared = false
         onStatusChanged?("NL nav: \"\(command)\"")
-        onEvent?("accepted", "Command accepted.")
+        onEvent?("accepted", access.map { "Command accepted. Using \($0.label)." } ?? "Command accepted.")
         navigationTask = Task { [weak self] in
-            await self?.runLoop(goal: command, generation: run)
+            await self?.runLoop(goal: command, generation: run, access: access)
         }
     }
 
@@ -158,13 +147,113 @@ final class NLNavigator {
         onStatusChanged?(nil)
     }
 
+    // MARK: - Tool Actions
+
+    /// What the three navigation tools do, for the on-device model's tools and for cloud models' tool calls.
+    func storeLandmark(name: String, x: Double, y: Double, generation: UUID) throws -> String {
+        guard accepts(generation) else { throw CancellationError() }
+        SceneLandmarkStore.shared.add(name: name, x: Float(x), y: Float(y))
+        return "Stored '\(name)' at (\(String(format: "%.1f", x)), \(String(format: "%.1f", y)))."
+    }
+
+    func navigate(x: Double, y: Double, reason: String, generation: UUID) throws -> String {
+        guard accepts(generation) else { throw CancellationError() }
+        NotificationCenter.default.post(name: .serverSetNavTarget, object: nil, userInfo: ["x": Float(x), "y": Float(y)])
+        return "Navigating to (\(String(format: "%.2f", x)), \(String(format: "%.2f", y))): \(reason)"
+    }
+
+    func declareArrived(message: String, generation: UUID) throws -> String {
+        guard accepts(generation) else { throw CancellationError() }
+        arrivalDeclared = true
+        return message
+    }
+
+    // MARK: - Cloud Models
+
+    private static let cloudTools = [
+        AITool(name: "navigateToGridPoint",
+               description: "Navigate the robot toward a target world coordinate. Choose a point 1–3 meters ahead in the direction of the goal.",
+               parameters: [
+                .init(name: "x", type: "number", description: "World X coordinate to navigate toward, in meters from the AR origin"),
+                .init(name: "y", type: "number", description: "World Y coordinate to navigate toward, in meters from the AR origin"),
+                .init(name: "reason", type: "string", description: "Brief explanation of why this point was chosen and what you see in the camera"),
+               ]),
+        AITool(name: "declareArrived",
+               description: "Declare that the robot has arrived at the destination. Only call this when the camera view confirms you are at the goal location.",
+               parameters: [.init(name: "message", type: "string", description: "Brief statement confirming what you see that indicates arrival")]),
+        AITool(name: "storeLandmark",
+               description: "Save a named object or place at its world coordinates so it can be navigated to later by name (e.g. 'fridge', 'couch', 'front door').",
+               parameters: [
+                .init(name: "name", type: "string", description: "Name of the object or place (e.g. 'fridge', 'couch', 'front door')"),
+                .init(name: "x", type: "number", description: "World X coordinate of the object in meters"),
+                .init(name: "y", type: "number", description: "World Y coordinate of the object in meters"),
+               ]),
+    ]
+
+    /// Runs one tool call from a cloud model. Bad arguments go back to the model as text so it can try again.
+    func perform(_ call: AIToolCall, generation: UUID) throws -> String {
+        switch call.name {
+        case "navigateToGridPoint":
+            guard let x = call.number("x"), let y = call.number("y") else { return "Error: x and y must be numbers." }
+            return try navigate(x: x, y: y, reason: call.string("reason") ?? "", generation: generation)
+        case "declareArrived":
+            return try declareArrived(message: call.string("message") ?? "Arrived.", generation: generation)
+        case "storeLandmark":
+            guard let name = call.string("name"), !name.isEmpty, let x = call.number("x"), let y = call.number("y") else {
+                return "Error: name must be text, and x and y must be numbers."
+            }
+            return try storeLandmark(name: name, x: x, y: y, generation: generation)
+        default:
+            return "Error: there is no tool named \(call.name)."
+        }
+    }
+
+    /// One navigation step with a cloud model: send the prompt and camera frame, run the tools it calls.
+    /// The step ends once it has set a target or declared arrival; their results go out with the next step's prompt.
+    private func cloudStep(_ conversation: inout AINavigationConversation, prompt: String, image: CGImage?, generation: UUID) async throws {
+        conversation.addUser(text: prompt, jpeg: image.flatMap(Self.jpeg))
+        for _ in 0..<4 {
+            let (data, response) = try await URLSession.shared.data(for: conversation.request())
+            guard accepts(generation) else { throw CancellationError() }
+            let reply = try conversation.addReply(data, status: (response as? HTTPURLResponse)?.statusCode ?? 0)
+            guard !reply.toolCalls.isEmpty else { return }
+            var results: [(call: AIToolCall, text: String)] = []
+            var acted = false
+            for call in reply.toolCalls {
+                results.append((call, try perform(call, generation: generation)))
+                if call.name == "navigateToGridPoint" || call.name == "declareArrived" { acted = true }
+            }
+            conversation.addToolResults(results)
+            if acted { return }
+        }
+    }
+
+    /// The camera frame as an upright JPEG no longer than 1024 px, which is plenty for a model to recognize a room.
+    private static func jpeg(_ image: CGImage) -> Data? {
+        let orientation: UIImage.Orientation
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        switch scene?.effectiveGeometry.interfaceOrientation {
+        case .landscapeRight: orientation = .up
+        case .landscapeLeft: orientation = .down
+        case .portraitUpsideDown: orientation = .left
+        default: orientation = .right
+        }
+        let source = UIImage(cgImage: image, scale: 1, orientation: orientation)
+        let scale = min(1, 1024 / max(source.size.width, source.size.height))
+        let size = CGSize(width: (source.size.width * scale).rounded(), height: (source.size.height * scale).rounded())
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        return UIGraphicsImageRenderer(size: size, format: format).image { _ in
+            source.draw(in: CGRect(origin: .zero, size: size))
+        }.jpegData(compressionQuality: 0.6)
+    }
+
     // MARK: - Navigation Loop
 
-    private func runLoop(goal: String, generation: UUID) async {
+    private func runLoop(goal: String, generation: UUID, access: AIModelAccess? = nil) async {
         guard accepts(generation) else { return }
-        let session = LanguageModelSession(
-            tools: [NavigateToGridPointTool(generation: generation), DeclareArrivedTool(generation: generation), StoreLandmarkTool(generation: generation)],
-            instructions: """
+        let instructions = """
             You are the navigation brain of a robotic car equipped with a LiDAR/camera iPhone. \
             Your job is to navigate the car to the described destination by issuing a series of \
             short navigation moves.
@@ -186,7 +275,11 @@ final class NLNavigator {
             - When the camera view confirms you are at or very near the destination, call declareArrived.
             - If unsure, make reasonable forward progress toward where you think the goal is.
             """
-        )
+        let session = access == nil ? LanguageModelSession(
+            tools: [NavigateToGridPointTool(generation: generation), DeclareArrivedTool(generation: generation), StoreLandmarkTool(generation: generation)],
+            instructions: instructions
+        ) : nil
+        var conversation = access.map { AINavigationConversation(access: $0, system: instructions, tools: Self.cloudTools) }
 
         var step = 0
         let maxSteps = 20
@@ -216,17 +309,20 @@ final class NLNavigator {
             onEvent?("progress", "Step \(step + 1): thinking...")
 
             do {
-                if #available(iOS 27, *), let cgImage = cameraImage {
+                if conversation != nil {
+                    try await cloudStep(&conversation!, prompt: promptText, image: cameraImage, generation: generation)
+                } else if #available(iOS 27, *), let session, let cgImage = cameraImage {
                     try await session.respond {
                         promptText
                         Attachment(cgImage).label("camera")
                     }
-                } else {
+                } else if let session {
                     try await session.respond(to: promptText)
                 }
             } catch {
                 guard accepts(generation) else { return }
-                finish(generation, event: "error", text: error.localizedDescription)
+                let offline = (error as? URLError).map { "Couldn't reach \(access?.label ?? "the model"): \($0.localizedDescription)" }
+                finish(generation, event: "error", text: offline ?? error.localizedDescription)
                 return
             }
 

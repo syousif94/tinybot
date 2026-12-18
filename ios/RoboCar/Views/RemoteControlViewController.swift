@@ -39,6 +39,7 @@ final class RemoteControlViewController: PanelViewController {
     private let bottomControls = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterialDark))
     private let chatPanel = PanelViewController()
     private let transcriptView = UITextView()
+    private let chatModelButton = UIButton(type: .system)
     private struct ChatEntry {
         let commandID: UUID?
         let command: String
@@ -901,6 +902,19 @@ final class RemoteControlViewController: PanelViewController {
             PanelPresentation.close(self.chatPanel)
         }, for: .touchUpInside)
         chatPanel.view.addSubview(close)
+        chatModelButton.translatesAutoresizingMaskIntoConstraints = false
+        chatModelButton.accessibilityHint = "Chooses the model that runs navigation commands"
+        chatModelButton.toolTip = "AI Model"
+        chatModelButton.addAction(UIAction { [weak self] _ in
+            guard let self else { return }
+            self.stopSpeechRecognition()
+            self.chatPanel.present(AISettingsViewController.makeSheet(), animated: true)
+        }, for: .touchUpInside)
+        chatPanel.view.addSubview(chatModelButton)
+        updateChatModelButton()
+        NotificationCenter.default.addObserver(forName: .aiSettingsChanged, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.updateChatModelButton() }
+        }
         transcriptView.translatesAutoresizingMaskIntoConstraints = false
         transcriptView.isEditable = false
         transcriptView.backgroundColor = .clear
@@ -961,6 +975,10 @@ final class RemoteControlViewController: PanelViewController {
             close.trailingAnchor.constraint(equalTo: chatPanel.view.trailingAnchor, constant: -12),
             close.widthAnchor.constraint(equalToConstant: 44),
             close.heightAnchor.constraint(equalToConstant: 44),
+            chatModelButton.leadingAnchor.constraint(equalTo: chatPanel.view.leadingAnchor, constant: 12),
+            chatModelButton.centerYAnchor.constraint(equalTo: close.centerYAnchor),
+            chatModelButton.heightAnchor.constraint(equalToConstant: 44),
+            chatModelButton.trailingAnchor.constraint(lessThanOrEqualTo: close.leadingAnchor, constant: -8),
             transcriptView.topAnchor.constraint(equalTo: close.bottomAnchor, constant: 8),
             transcriptView.leadingAnchor.constraint(equalTo: chatPanel.view.leadingAnchor, constant: 12),
             transcriptView.trailingAnchor.constraint(equalTo: chatPanel.view.trailingAnchor, constant: -12),
@@ -992,6 +1010,25 @@ final class RemoteControlViewController: PanelViewController {
         ])
     }
 
+    /// The pill in Chat's corner names the model in use and opens AI settings.
+    private func updateChatModelButton() {
+        let store = AISettingsStore.shared
+        var configuration = UIButton.Configuration.plain()
+        configuration.image = UIImage(systemName: "sparkles")
+        configuration.imagePadding = 6
+        configuration.title = store.provider.title
+        if store.provider == .aiProxy, store.proxyServer == .test { configuration.title = "AI Proxy · TEST" }
+        configuration.baseForegroundColor = store.setupProblem == nil ? .white : .systemOrange
+        configuration.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12)
+        configuration.titleLineBreakMode = .byTruncatingTail
+        chatModelButton.configuration = configuration
+        chatModelButton.backgroundColor = UIColor.white.withAlphaComponent(0.16)
+        chatModelButton.layer.cornerRadius = 12
+        chatModelButton.layer.borderWidth = 1
+        chatModelButton.layer.borderColor = UIColor.white.withAlphaComponent(0.28).cgColor
+        chatModelButton.accessibilityLabel = "AI Model: \(store.provider.title)"
+    }
+
     @objc private func nlMicTapped() {
         if isRecording {
             stopSpeechRecognition()
@@ -1014,12 +1051,17 @@ final class RemoteControlViewController: PanelViewController {
         stopSpeechRecognition()
         guard client.isConnected else { return }
         guard let text = nlCommandField.text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return }
+        // A provider that still needs its key doesn't fall back to another model behind the user's back.
+        if let problem = AISettingsStore.shared.setupProblem {
+            appendChat(problem)
+            return
+        }
         let commandID = UUID()
         activeCommandID = commandID
         chatEntries.append(ChatEntry(commandID: commandID, command: text,
             response: "Sent. Awaiting host feedback.", terminal: false))
         renderChat()
-        client.sendNLCommand(text, commandID: commandID)
+        client.sendNLCommand(text, commandID: commandID, modelAccess: AISettingsStore.shared.access)
         nlCommandField.resignFirstResponder()
         nlCommandField.text = nil
         nlCommandStopButton.isHidden = false

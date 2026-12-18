@@ -37,6 +37,27 @@ Brain settings use the same layout, with a Brain pull-down that switches back to
 
 Chat sends navigation goals and displays host acceptance, current progress, arrival reports, stopped commands, and errors. Each command and Stop request carries a command ID; update the host and controller together. Progress updates replace the current response for that command. Closing Chat stops dictation but does not cancel navigation; use Stop to cancel it. A disconnect marks pending outcomes unknown, and commands are never resent automatically. Bounded conversation history is kept per robot in memory for the controller's lifetime, including while the panel is closed.
 
+### Chat's AI model
+
+The pill in Chat's top corner names the model that runs navigation commands and opens **AI Model** settings:
+
+- **On-Device**: Apple Intelligence on the robot's iPhone, as before. Nothing leaves the robot.
+- **AI Proxy**: sign in by email at aiproxy.sammyy.dev and pay as you go; no key to manage. The account row shows today's spend, **Manage Account** opens the dashboard in the app, and the Developer section switches between the Live and Test servers (a key is kept per server).
+- **My OpenRouter Key** and **My Claude API Key**: paste a key; requests go straight to openrouter.ai or api.anthropic.com.
+
+Each cloud provider has a model name field; empty means `anthropic/claude-opus-5.5` (AI Proxy, OpenRouter) or `claude-opus-5-5` (Claude). The model must accept images and tool calls.
+
+Keys are stored in the controller's Keychain (`com.robocar.ai`), never in the robot's. The controller sends the provider, model and key with each command over the paired, encrypted connection (`modelAccess` in the `nlCommand` message); the robot calls the model itself, since it has the camera and the map, and forgets the key when the command ends. The Communication Log shows only the provider's name. The robot therefore needs an internet connection, and only calls `https` addresses. A provider that still needs its key or sign-in refuses to send rather than falling back to another model. A robot running an older build ignores `modelAccess` and uses the on-device model, so update both devices.
+
+With a cloud model each step sends the prompt and an upright camera frame scaled to 1024 px; the step ends once the model sets a target or declares arrival. Key, billing and limit errors come back as the command's error text. Request building and reply parsing for both API formats are in `RoboCar/AI/AIProvider.swift`, checked without the app:
+
+```sh
+xcrun swiftc RoboCar/AI/AIProvider.swift Tests/AIProviderChecks.swift -o /tmp/tinybot-ai-checks
+/tmp/tinybot-ai-checks
+```
+
+Voice mode on the brain still uses the on-device model.
+
 Chat and Settings use sheets on iPhone and inset panels on iPad; the 3D Model editor opens on iPhone as a sheet up to the middle of the screen showing just the model (drag sideways to orbit). Drag it up, or tap it, for the full-screen editor; drag the editor's header down to return to half, and drag the sheet down or tap above it to close. A phone on its side opens it full screen. On iPad it slides in full screen like a navigation push. The back button or a swipe from the leading edge closes the full-screen editor on both. On Mac Catalyst each panel is a separate owner-scoped window, and the editor has no close button of its own. Reopening an existing Catalyst panel focuses its window.
 
 The 3D Model shortcut opens the full editor; there is no separate Control mode. Selecting a group with a saved IK target, in the viewport or hierarchy, shows its target and XYZ handles to drag.

@@ -76,9 +76,10 @@ final class RemoteControlClientService: NSObject {
         send(RemoteMessage(type: "stopDrive"))
     }
 
-    func sendNLCommand(_ text: String, commandID: UUID) {
+    func sendNLCommand(_ text: String, commandID: UUID, modelAccess: AIModelAccess? = nil) {
         var message = RemoteMessage(type: "nlCommand")
         message.nlCommand = text
+        message.modelAccess = modelAccess
         message.commandID = commandID
         send(message)
     }

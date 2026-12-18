@@ -1,0 +1,162 @@
+//
+//  AISettingsStore.swift
+//  RoboCar
+//
+//  The controller's choice of model for Chat. Keys live in this device's Keychain;
+//  the provider, model names and AI Proxy email are ordinary preferences.
+//
+
+import Foundation
+import Security
+
+extension Notification.Name {
+    static let aiSettingsChanged = Notification.Name("aiSettingsChanged")
+}
+
+enum AIProxyServer: String, CaseIterable {
+    case live, test
+
+    var host: String {
+        switch self {
+        case .live: return "https://aiproxy.sammyy.dev"
+        case .test: return "https://aiproxy-test.sammyy.dev"
+        }
+    }
+
+    var baseURL: String { host + "/api/v1" }
+    var title: String { self == .live ? "Live" : "Test" }
+}
+
+final class AISettingsStore {
+    static let shared = AISettingsStore()
+
+    private let defaults: UserDefaults
+    private let keychainService: String
+
+    init(defaults: UserDefaults = .standard, keychainService: String = "com.robocar.ai") {
+        self.defaults = defaults
+        self.keychainService = keychainService
+    }
+
+    // MARK: - Choices
+
+    var provider: AIProviderKind {
+        get { defaults.string(forKey: "ai.provider").flatMap(AIProviderKind.init) ?? .onDevice }
+        set { defaults.set(newValue.rawValue, forKey: "ai.provider"); changed() }
+    }
+
+    /// The model name the user typed for a provider, or that provider's default.
+    func model(for kind: AIProviderKind) -> String {
+        let saved = defaults.string(forKey: "ai.model.\(kind.rawValue)")?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return saved.isEmpty ? kind.defaultModel : saved
+    }
+
+    func setModel(_ model: String, for kind: AIProviderKind) {
+        let trimmed = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty || trimmed == kind.defaultModel {
+            defaults.removeObject(forKey: "ai.model.\(kind.rawValue)")
+        } else {
+            defaults.set(trimmed, forKey: "ai.model.\(kind.rawValue)")
+        }
+        changed()
+    }
+
+    var proxyServer: AIProxyServer {
+        get { defaults.string(forKey: "ai.proxy.server").flatMap(AIProxyServer.init) ?? .live }
+        set { defaults.set(newValue.rawValue, forKey: "ai.proxy.server"); changed() }
+    }
+
+    // MARK: - Keys
+
+    /// The saved key for a provider. AI Proxy keeps one per server, so switching servers doesn't sign out.
+    func key(for kind: AIProviderKind) -> String? {
+        account(for: kind).flatMap(readKey)
+    }
+
+    func setKey(_ key: String?, for kind: AIProviderKind) {
+        guard let account = account(for: kind) else { return }
+        let trimmed = key?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        writeKey(trimmed.isEmpty ? nil : trimmed, account: account)
+        changed()
+    }
+
+    var proxyEmail: String? { defaults.string(forKey: "ai.proxy.email.\(proxyServer.rawValue)") }
+
+    func signInToProxy(key: String, email: String?) {
+        defaults.set(email, forKey: "ai.proxy.email.\(proxyServer.rawValue)")
+        setKey(key, for: .aiProxy)
+    }
+
+    func signOutOfProxy() {
+        defaults.removeObject(forKey: "ai.proxy.email.\(proxyServer.rawValue)")
+        setKey(nil, for: .aiProxy)
+    }
+
+    // MARK: - What Chat sends
+
+    /// What to send the robot with a command, or nil for the on-device model.
+    var access: AIModelAccess? {
+        let kind = provider
+        guard kind != .onDevice, let key = key(for: kind) else { return nil }
+        switch kind {
+        case .onDevice:
+            return nil
+        case .aiProxy:
+            return AIModelAccess(format: .openAI, baseURL: proxyServer.baseURL, key: key, model: model(for: kind), label: kind.title)
+        case .openRouter:
+            return AIModelAccess(format: .openAI, baseURL: AIModelAccess.openRouterBaseURL, key: key, model: model(for: kind), label: kind.title)
+        case .anthropic:
+            return AIModelAccess(format: .anthropic, baseURL: AIModelAccess.anthropicBaseURL, key: key, model: model(for: kind), label: kind.title)
+        }
+    }
+
+    /// Why the chosen provider can't be used yet, so a command isn't quietly run by a different model.
+    var setupProblem: String? {
+        switch provider {
+        case .onDevice: return nil
+        case .aiProxy: return key(for: .aiProxy) == nil ? "Sign in to AI Proxy in AI settings, or choose another model." : nil
+        case .openRouter: return key(for: .openRouter) == nil ? "Add your OpenRouter key in AI settings, or choose another model." : nil
+        case .anthropic: return key(for: .anthropic) == nil ? "Add your Claude API key in AI settings, or choose another model." : nil
+        }
+    }
+
+    private func changed() {
+        NotificationCenter.default.post(name: .aiSettingsChanged, object: self)
+    }
+
+    // MARK: - Keychain
+
+    private func account(for kind: AIProviderKind) -> String? {
+        switch kind {
+        case .onDevice: return nil
+        case .aiProxy: return "aiproxy-\(proxyServer.rawValue)"
+        case .openRouter: return "openrouter"
+        case .anthropic: return "anthropic"
+        }
+    }
+
+    private func query(_ account: String) -> [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword,
+         kSecAttrService as String: keychainService,
+         kSecAttrAccount as String: account,
+         kSecAttrSynchronizable as String: false]
+    }
+
+    private func readKey(_ account: String) -> String? {
+        var query = query(account)
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        var result: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess, let data = result as? Data else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    private func writeKey(_ key: String?, account: String) {
+        SecItemDelete(query(account) as CFDictionary)
+        guard let key else { return }
+        var attributes = query(account)
+        attributes[kSecValueData as String] = Data(key.utf8)
+        attributes[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        SecItemAdd(attributes as CFDictionary, nil)
+    }
+}

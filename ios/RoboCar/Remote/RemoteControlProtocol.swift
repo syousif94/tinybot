@@ -193,6 +193,8 @@ struct RemoteMessage: Codable {
     var sdpMid: String?
     var sdpMLineIndex: Int32?
     var nlCommand: String?
+    /// The cloud model that should run `nlCommand`, with its key (controller → host). Absent for the on-device model.
+    var modelAccess: AIModelAccess?
     var commandID: UUID?
     var navigationEvent: String?
     var eventID: UUID?

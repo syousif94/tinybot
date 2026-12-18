@@ -44,7 +44,7 @@ enum RemoteRobotCommandDispatcher {
 
             case "nlCommand":
                 guard let command = message.nlCommand, !command.isEmpty, let commandID = message.commandID else { return }
-                NLNavigator.shared.start(command: command, commandID: commandID) { event, text in
+                NLNavigator.shared.start(command: command, commandID: commandID, access: message.modelAccess) { event, text in
                     guard authorized() else { return }
                     RemoteControlHostService.shared.broadcastNavigationEvent(commandID: commandID, event: event, text: text)
                 }

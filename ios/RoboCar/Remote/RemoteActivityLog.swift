@@ -116,6 +116,8 @@ final class RemoteCommsLog {
         if let ids = message.servoIDs { parts.append(ids.isEmpty ? "no servos" : "\(ids.count) servos: " + ids.map(String.init).joined(separator: ", ")) }
         if let positions = message.servoPositions { parts.append("\(positions.count) positions") }
         if let command = message.nlCommand { parts.append("“\(command)”") }
+        // Only the provider's name: the key in `modelAccess` never reaches the log.
+        if let access = message.modelAccess { parts.append("via \(access.label)") }
         if let text = message.message, !text.isEmpty { parts.append(text) }
         if let connected = message.bleConnected { parts.append(connected ? "BLE connected" : "BLE disconnected") }
         if let waypoints = message.routeWaypoints { parts.append("\(waypoints.count) waypoints") }

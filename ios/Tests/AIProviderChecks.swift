@@ -1,0 +1,137 @@
+import Foundation
+
+@main
+struct AIProviderChecks {
+    static let tools = [
+        AITool(name: "navigateToGridPoint", description: "Go", parameters: [
+            .init(name: "x", type: "number", description: "X"),
+            .init(name: "y", type: "number", description: "Y"),
+            .init(name: "reason", type: "string", description: "Why"),
+        ]),
+        AITool(name: "declareArrived", description: "Done", parameters: [.init(name: "message", type: "string", description: "What")]),
+    ]
+
+    static func body(_ request: URLRequest) -> [String: Any] {
+        try! JSONSerialization.jsonObject(with: request.httpBody!) as! [String: Any]
+    }
+
+    static func data(_ object: Any) -> Data { try! JSONSerialization.data(withJSONObject: object) }
+
+    static func main() throws {
+        let jpeg = Data([0xFF, 0xD8, 0xFF])
+
+        // Anthropic
+        let claude = AIModelAccess(format: .anthropic, baseURL: AIModelAccess.anthropicBaseURL, key: "sk-ant-test",
+                                   model: "claude-opus-5-5", label: "Claude")
+        var conversation = AINavigationConversation(access: claude, system: "Navigate.", tools: tools)
+        conversation.addUser(text: "Step 1", jpeg: jpeg)
+        var request = try conversation.request()
+        precondition(request.url?.absoluteString == "https://api.anthropic.com/v1/messages")
+        precondition(request.value(forHTTPHeaderField: "x-api-key") == "sk-ant-test")
+        precondition(request.value(forHTTPHeaderField: "anthropic-version") == "2026-10-21")
+        precondition(request.value(forHTTPHeaderField: "Authorization") == nil)
+        var sent = body(request)
+        precondition(sent["system"] as? String == "Navigate." && sent["fallbacks"] as? String == "default")
+        precondition((sent["output_config"] as? [String: Any])?["effort"] as? String == "low")
+        precondition(sent["thinking"] == nil && sent["tool_choice"] == nil && sent["temperature"] == nil)
+        let claudeTools = sent["tools"] as! [[String: Any]]
+        precondition(claudeTools.count == 2 && claudeTools[0]["input_schema"] != nil)
+        precondition(((claudeTools[0]["input_schema"] as! [String: Any])["required"] as! [String]) == ["x", "y", "reason"])
+        let firstContent = (sent["messages"] as! [[String: Any]])[0]["content"] as! [[String: Any]]
+        precondition(firstContent.count == 2 && firstContent[1]["type"] as? String == "image")
+        precondition(((firstContent[1]["source"] as! [String: Any])["data"] as? String) == jpeg.base64EncodedString())
+
+        let thinking: [String: Any] = ["type": "thinking", "thinking": "", "signature": "sig"]
+        let toolUse: [String: Any] = ["type": "tool_use", "id": "toolu_1", "name": "navigateToGridPoint",
+                                      "input": ["x": 1.5, "y": "2", "reason": "door ahead"]]
+        var reply = try conversation.addReply(data(["stop_reason": "tool_use", "content": [thinking, toolUse]]), status: 200)
+        precondition(reply.toolCalls.count == 1 && reply.toolCalls[0].number("x") == 1.5 && reply.toolCalls[0].number("y") == 2)
+        precondition(reply.toolCalls[0].string("reason") == "door ahead" && reply.toolCalls[0].number("reason") == nil)
+        conversation.addToolResults([(reply.toolCalls[0], "Navigating.")])
+        conversation.addUser(text: "Step 2", jpeg: nil)
+        sent = body(try conversation.request())
+        var messages = sent["messages"] as! [[String: Any]]
+        precondition(messages.map { $0["role"] as! String } == ["user", "assistant", "user"])
+        let echoed = messages[1]["content"] as! [[String: Any]]
+        precondition(echoed.count == 2 && echoed[0]["signature"] as? String == "sig")
+        let followUp = messages[2]["content"] as! [[String: Any]]
+        precondition(followUp.map { $0["type"] as! String } == ["tool_result", "text"])
+        precondition(followUp[0]["tool_use_id"] as? String == "toolu_1")
+        print("PASS: Claude requests, thinking blocks returned unchanged, tool results first in the next user turn")
+
+        do {
+            _ = try conversation.addReply(data(["stop_reason": "refusal", "content": []]), status: 200)
+            fatalError("Refusal was not reported")
+        } catch AIModelError.refused {}
+        do {
+            _ = try conversation.addReply(data(["type": "error", "error": ["type": "authentication_error", "message": "invalid x-api-key"]]), status: 401)
+            fatalError("401 was not reported")
+        } catch let error as AIModelError {
+            precondition(error.errorDescription == "Claude rejected the API key. Check it in Chat's AI settings.")
+        }
+        let untouched = body(try conversation.request())["messages"] as! [[String: Any]]
+        precondition(untouched.count == 3)
+        let haiku = AIModelAccess(format: .anthropic, baseURL: AIModelAccess.anthropicBaseURL, key: "k", model: "claude-haiku-5-5", label: "Claude")
+        let haikuRequest = try AINavigationConversation(access: haiku, system: "", tools: []).request()
+        precondition(body(haikuRequest)["fallbacks"] == nil && haikuRequest.value(forHTTPHeaderField: "anthropic-beta") == nil)
+        print("PASS: refusals and key errors leave the history untouched; fallbacks only where supported")
+
+        // OpenRouter and AI Proxy
+        let proxy = AIModelAccess(format: .openAI, baseURL: "https://aiproxy.sammyy.dev/api/v1", key: "sk-aip-test",
+                                  model: "anthropic/claude-opus-5.5", label: "AI Proxy")
+        conversation = AINavigationConversation(access: proxy, system: "Navigate.", tools: tools)
+        conversation.addUser(text: "Step 1", jpeg: jpeg)
+        request = try conversation.request()
+        precondition(request.url?.absoluteString == "https://aiproxy.sammyy.dev/api/v1/chat/completions")
+        precondition(request.value(forHTTPHeaderField: "Authorization") == "Bearer sk-aip-test")
+        precondition(request.value(forHTTPHeaderField: "x-api-key") == nil)
+        sent = body(request)
+        messages = sent["messages"] as! [[String: Any]]
+        precondition(messages[0]["role"] as? String == "system" && messages[0]["content"] as? String == "Navigate.")
+        let userContent = messages[1]["content"] as! [[String: Any]]
+        precondition(((userContent[1]["image_url"] as! [String: Any])["url"] as! String).hasPrefix("data:image/jpeg;base64,"))
+        precondition(((sent["tools"] as! [[String: Any]])[0]["function"] as! [String: Any])["parameters"] != nil)
+
+        let call: [String: Any] = ["id": "call_1", "type": "function",
+                                   "function": ["name": "declareArrived", "arguments": "{\"message\":\"At the fridge\"}"]]
+        let assistant: [String: Any] = ["role": "assistant", "content": NSNull(), "tool_calls": [call], "reasoning_details": [["id": "r1"]]]
+        reply = try conversation.addReply(data(["choices": [["finish_reason": "tool_calls", "message": assistant]]]), status: 200)
+        precondition(reply.text.isEmpty && reply.toolCalls.count == 1 && reply.toolCalls[0].string("message") == "At the fridge")
+        conversation.addToolResults([(reply.toolCalls[0], "Arrived.")])
+        conversation.addUser(text: "Step 2", jpeg: nil)
+        messages = body(try conversation.request())["messages"] as! [[String: Any]]
+        precondition(messages.map { $0["role"] as! String } == ["system", "user", "assistant", "tool", "user"])
+        precondition(messages[2]["reasoning_details"] != nil && messages[3]["tool_call_id"] as? String == "call_1")
+        print("PASS: OpenRouter-format requests, tool calls and results")
+
+        do {
+            _ = try conversation.addReply(data(["error": ["message": "Daily limit reached", "code": "daily_limit"]]), status: 429)
+            fatalError("429 was not reported")
+        } catch let error as AIModelError {
+            precondition(error.errorDescription == "AI Proxy: Daily limit reached")
+        }
+        do {
+            _ = try conversation.addReply(data(["error": ["message": "revoked"]]), status: 401)
+            fatalError("401 was not reported")
+        } catch let error as AIModelError {
+            precondition(error.errorDescription == "AI Proxy signed this device out. Sign in again in Chat's AI settings.")
+        }
+        do {
+            _ = try conversation.addReply(Data("<html>".utf8), status: 200)
+            fatalError("Unreadable reply was accepted")
+        } catch AIModelError.unreadable {}
+        print("PASS: provider errors are worded for Chat")
+
+        // Keys never go to a plain http or malformed address.
+        for address in ["http://openrouter.ai/api/v1", "ftp://x", "", "https://"] {
+            let bad = AIModelAccess(format: .openAI, baseURL: address, key: "k", model: "m", label: "OpenRouter")
+            do {
+                _ = try AINavigationConversation(access: bad, system: "", tools: []).request()
+                fatalError("Accepted \(address)")
+            } catch AIModelError.badAddress {}
+        }
+        let roundTrip = try JSONDecoder().decode(AIModelAccess.self, from: JSONEncoder().encode(claude))
+        precondition(roundTrip == claude)
+        print("PASS: only https addresses are called; access survives the remote protocol's JSON")
+    }
+}
