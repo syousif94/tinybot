@@ -43,6 +43,7 @@ final class AISettingsViewController: UITableViewController, UITextFieldDelegate
         let navigation = UINavigationController(rootViewController: AISettingsViewController())
         navigation.overrideUserInterfaceStyle = .dark
         navigation.modalPresentationStyle = .formSheet
+        navigation.presentationController?.traitOverrides.userInterfaceStyle = .dark
         return navigation
     }
 

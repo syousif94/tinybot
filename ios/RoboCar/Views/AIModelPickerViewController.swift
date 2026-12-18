@@ -40,6 +40,8 @@ final class AIModelPickerViewController: UITableViewController, UISearchResultsU
         navigation.modalPresentationStyle = .pageSheet
         if let sheet = navigation.sheetPresentationController {
             sheet.detents = [.medium(), .large()]
+            // The sheet's own glass follows the window, not the controller's dark override, and light glass washes out the list.
+            sheet.traitOverrides.userInterfaceStyle = .dark
             sheet.prefersGrabberVisible = true
             sheet.prefersScrollingExpandsWhenScrolledToEdge = true
         }
@@ -143,10 +145,9 @@ final class AIModelPickerViewController: UITableViewController, UISearchResultsU
             cell.selectionStyle = .none
         case .loaded:
             let model = shown[indexPath.row]
-            content.text = model.name
-            content.secondaryText = model.detail.isEmpty ? nil : model.detail
-            content.secondaryTextProperties.color = .secondaryLabel
-            cell.accessoryType = model.id == store.model(for: kind) ? .checkmark : .none
+            let row = AIModelCell(style: .default, reuseIdentifier: nil)
+            row.show(model, selected: model.id == store.model(for: kind))
+            return row
         }
         cell.contentConfiguration = content
         return cell
@@ -159,5 +160,67 @@ final class AIModelPickerViewController: UITableViewController, UISearchResultsU
         onPick?()
         // The search controller sits on top while it is active, so close from the presenter.
         (presentingViewController ?? self).dismiss(animated: true)
+    }
+}
+
+/// A model's name, its id in small monospaced type, and its price on a line of its own.
+private final class AIModelCell: UITableViewCell {
+    private let nameLabel = UILabel()
+    private let idLabel = UILabel()
+    private let priceLabel = UILabel()
+
+    override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
+        super.init(style: style, reuseIdentifier: reuseIdentifier)
+        nameLabel.font = .preferredFont(forTextStyle: .body)
+        nameLabel.numberOfLines = 2
+        idLabel.font = .monospacedSystemFont(ofSize: UIFont.preferredFont(forTextStyle: .caption1).pointSize, weight: .regular)
+        idLabel.textColor = .secondaryLabel
+        idLabel.lineBreakMode = .byTruncatingMiddle
+        for label in [nameLabel, idLabel, priceLabel] { label.adjustsFontForContentSizeCategory = true }
+        let stack = UIStackView(arrangedSubviews: [nameLabel, idLabel, priceLabel])
+        stack.axis = .vertical
+        stack.spacing = 3
+        stack.setCustomSpacing(7, after: idLabel)
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(stack)
+        let margins = contentView.layoutMarginsGuide
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: margins.leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: margins.trailingAnchor),
+            stack.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 11),
+            stack.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -11),
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    func show(_ model: AIModelInfo, selected: Bool) {
+        nameLabel.text = model.name
+        idLabel.text = model.id
+        idLabel.isHidden = model.id == model.name
+        accessoryType = selected ? .checkmark : .none
+        priceLabel.isHidden = model.price == nil
+        guard let price = model.price else {
+            accessibilityLabel = model.name
+            return
+        }
+        let size = UIFont.preferredFont(forTextStyle: .footnote).pointSize
+        let strong: [NSAttributedString.Key: Any] = [.font: UIFont.monospacedDigitSystemFont(ofSize: size, weight: .semibold), .foregroundColor: UIColor.label]
+        let quiet: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: size), .foregroundColor: UIColor.secondaryLabel]
+        let faint: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: size), .foregroundColor: UIColor.tertiaryLabel]
+        let text = NSMutableAttributedString()
+        if price.isFree {
+            text.append(NSAttributedString(string: "Free", attributes: [.font: UIFont.systemFont(ofSize: size, weight: .semibold), .foregroundColor: UIColor.systemGreen]))
+            accessibilityLabel = "\(model.name), free"
+        } else {
+            text.append(NSAttributedString(string: price.inputText, attributes: strong))
+            text.append(NSAttributedString(string: " in", attributes: quiet))
+            text.append(NSAttributedString(string: "   ·   ", attributes: faint))
+            text.append(NSAttributedString(string: price.outputText, attributes: strong))
+            text.append(NSAttributedString(string: " out", attributes: quiet))
+            text.append(NSAttributedString(string: "   per 1M tokens", attributes: faint))
+            accessibilityLabel = "\(model.name), \(price.inputText) in, \(price.outputText) out per million tokens"
+        }
+        priceLabel.attributedText = text
     }
 }

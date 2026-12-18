@@ -92,13 +92,12 @@ struct AIModelAccess: Codable, Equatable {
             // LM Studio and Ollama list embedding models beside chat models.
             if id.lowercased().contains("embed") { return nil }
             let name = (item["display_name"] as? String) ?? (item["name"] as? String) ?? id
-            var detail = name == id ? "" : id
+            var price: AIModelInfo.Price?
             if let pricing = item["pricing"] as? [String: Any],
                let input = Self.perMillion(pricing["prompt"]), let output = Self.perMillion(pricing["completion"]) {
-                let price = input == 0 && output == 0 ? "Free" : "\(Self.dollars(input)) in · \(Self.dollars(output)) out per million tokens"
-                detail = detail.isEmpty ? price : "\(detail) · \(price)"
+                price = AIModelInfo.Price(input: input, output: output)
             }
-            return AIModelInfo(id: id, name: name, detail: detail)
+            return AIModelInfo(id: id, name: name, price: price)
         }
     }
 
@@ -106,10 +105,6 @@ struct AIModelAccess: Codable, Equatable {
         let number = (value as? String).flatMap(Double.init) ?? (value as? NSNumber)?.doubleValue
         guard let number, number >= 0 else { return nil }
         return number * 1_000_000
-    }
-
-    private static func dollars(_ value: Double) -> String {
-        value >= 1 && value == value.rounded() ? String(format: "$%.0f", value) : String(format: "$%.2f", value)
     }
 
     /// This device, a `.local` or single-word name, or a private, link-local or carrier-grade NAT (Tailscale) IPv4 address.
@@ -140,10 +135,26 @@ struct AIModelAccess: Codable, Equatable {
 }
 
 struct AIModelInfo: Equatable {
+    /// Dollars per million tokens.
+    struct Price: Equatable {
+        var input: Double
+        var output: Double
+
+        var isFree: Bool { input == 0 && output == 0 }
+        var inputText: String { Self.dollars(input) }
+        var outputText: String { Self.dollars(output) }
+
+        /// Whole dollars without cents, small prices with enough digits to tell them apart.
+        static func dollars(_ value: Double) -> String {
+            if value >= 1, value == value.rounded() { return String(format: "$%.0f", value) }
+            return value > 0 && value < 0.01 ? String(format: "$%.3f", value) : String(format: "$%.2f", value)
+        }
+    }
+
     var id: String
     var name: String
-    /// The id when the name differs, and the price when the provider gives one.
-    var detail: String
+    /// When the provider publishes one.
+    var price: Price?
 }
 
 struct AITool {
