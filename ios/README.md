@@ -25,6 +25,10 @@ Open Paired Devices and use the trash button or swipe Remove Pairing to delete a
 
 Device labels use `UIDevice.current.name` and refresh on authenticated reconnection. On iOS 16 and later, obtaining the system-given name requires Apple's `com.apple.developer.device-information.user-assigned-device-name` entitlement. Both entitlement files request it. Request approval at https://developer.apple.com/contact/request/user-assigned-device-name/ and regenerate the provisioning profiles before signing. Without approval, signing can fail or the system can return a generic name. RoboCar does not substitute a custom app nickname.
 
+## Drive Ramp
+
+The robot is tall for its wheelbase, so a sudden change in forward power tips it over. Every motor command goes through `ESP32BLEManager.setAllMotors`, which changes the forward/back part of the command (the mean of the motors) no faster than `driveRampRate` (200% of full power per second) and skips the dead band below 30%, where the wheels do not turn. Turning is not ramped. A 55% cruise reaches a stop in about 0.15 seconds, so stopping distances are slightly longer. Lower `driveRampRate` if the robot still tips. The ramp runs in the app: if Bluetooth drops, the board's own watchdog still cuts the motors at once.
+
 ## Controller Panels
 
 The controller header reflects the connection state independently of navigation telemetry. The 3D/2D map switch sits beside the compass in the map's top row. The drive joystick sits in the bottom right corner beside the toolbar, or above it where the route buttons leave no room; it moves while disconnected too (commands are only sent while connected), and repeats its command while held because the host stops the motors after 0.75 seconds without one. The glass toolbar at the bottom left opens Chat, 3D Model, and Settings, and its buttons light up and shrink while pressed; Run/Pause and Clear appear only when the connected host has route waypoints. Run and Pause swap based on host navigation state. Route controls disappear on disconnect until the host supplies a fresh route.
