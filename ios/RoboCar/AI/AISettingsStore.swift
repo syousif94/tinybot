@@ -13,6 +13,10 @@ extension Notification.Name {
     static let aiSettingsChanged = Notification.Name("aiSettingsChanged")
 }
 
+struct AIListingProblem: Error {
+    var message: String
+}
+
 enum AIProxyServer: String, CaseIterable {
     case live, test
 
@@ -120,6 +124,25 @@ final class AISettingsStore {
             return AIModelAccess(format: .openAI, baseURL: AIModelAccess.openRouterBaseURL, key: key, model: model(for: kind), label: kind.title)
         case .anthropic:
             return AIModelAccess(format: .anthropic, baseURL: AIModelAccess.anthropicBaseURL, key: key, model: model(for: kind), label: kind.title)
+        }
+    }
+
+    /// What's needed to ask a provider for its model list, or the reason it can't be asked yet.
+    func listingAccess(for kind: AIProviderKind) -> Result<AIModelAccess, AIListingProblem> {
+        let key = key(for: kind) ?? ""
+        switch kind {
+        case .onDevice:
+            return .failure(AIListingProblem(message: "The on-device model is the only one."))
+        case .aiProxy:
+            return .success(AIModelAccess(format: .openAI, baseURL: proxyServer.baseURL, key: key, model: "", label: kind.title))
+        case .openRouter:
+            return .success(AIModelAccess(format: .openAI, baseURL: AIModelAccess.openRouterBaseURL, key: key, model: "", label: kind.title))
+        case .anthropic:
+            guard !key.isEmpty else { return .failure(AIListingProblem(message: "Add your Claude API key first to see its models.")) }
+            return .success(AIModelAccess(format: .anthropic, baseURL: AIModelAccess.anthropicBaseURL, key: key, model: "", label: kind.title))
+        case .local:
+            guard !localAddress.isEmpty else { return .failure(AIListingProblem(message: "Add the server's address first to see its models.")) }
+            return .success(AIModelAccess(format: .openAI, baseURL: localAddress, key: key, model: "", label: kind.title))
         }
     }
 

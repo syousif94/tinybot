@@ -52,11 +52,64 @@ struct AIModelAccess: Codable, Equatable {
     static let anthropicBaseURL = "https://api.anthropic.com/v1"
 
     /// Keys only ever leave for an https host. Plain http is for a server on the local network, such as LM Studio.
-    var endpoint: URL? {
-        let path = format == .anthropic ? "/messages" : "/chat/completions"
+    var endpoint: URL? { url(format == .anthropic ? "/messages" : "/chat/completions") }
+
+    private func url(_ path: String) -> URL? {
         guard let url = URL(string: baseURL + path), let host = url.host, !host.isEmpty else { return nil }
         if url.scheme == "https" { return url }
         return url.scheme == "http" && Self.isLocalHost(host) ? url : nil
+    }
+
+    /// The provider's own list of models. The key is sent only when there is one: OpenRouter's and AI Proxy's lists are public.
+    func modelsRequest() throws -> URLRequest {
+        guard let url = url(format == .anthropic ? "/models?limit=1000" : "/models") else { throw AIModelError.badAddress(label) }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 20
+        switch format {
+        case .anthropic:
+            request.setValue(key, forHTTPHeaderField: "x-api-key")
+            request.setValue("2026-10-21", forHTTPHeaderField: "anthropic-version")
+        case .openAI:
+            if !key.isEmpty { request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization") }
+        }
+        return request
+    }
+
+    /// Reads a model list. Models the provider marks as unable to take images or tool calls are left out,
+    /// since navigation needs both; a provider that doesn't say (a local server) lists everything.
+    func models(from data: Data, status: Int) throws -> [AIModelInfo] {
+        let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        guard (200..<300).contains(status) else {
+            let message = ((json?["error"] as? [String: Any])?["message"] as? String) ?? (json?["error"] as? String) ?? ""
+            throw AIModelError.http(label: label, status: status, message: String(message.prefix(300)))
+        }
+        guard let list = json?["data"] as? [[String: Any]] else { throw AIModelError.unreadable(label) }
+        var seen = Set<String>()
+        return list.compactMap { item -> AIModelInfo? in
+            guard let id = item["id"] as? String, !id.isEmpty, seen.insert(id).inserted else { return nil }
+            if let inputs = (item["architecture"] as? [String: Any])?["input_modalities"] as? [String], !inputs.contains("image") { return nil }
+            if let parameters = item["supported_parameters"] as? [String], !parameters.contains("tools") { return nil }
+            // LM Studio and Ollama list embedding models beside chat models.
+            if id.lowercased().contains("embed") { return nil }
+            let name = (item["display_name"] as? String) ?? (item["name"] as? String) ?? id
+            var detail = name == id ? "" : id
+            if let pricing = item["pricing"] as? [String: Any],
+               let input = Self.perMillion(pricing["prompt"]), let output = Self.perMillion(pricing["completion"]) {
+                let price = input == 0 && output == 0 ? "Free" : "\(Self.dollars(input)) in · \(Self.dollars(output)) out per million tokens"
+                detail = detail.isEmpty ? price : "\(detail) · \(price)"
+            }
+            return AIModelInfo(id: id, name: name, detail: detail)
+        }
+    }
+
+    private static func perMillion(_ value: Any?) -> Double? {
+        let number = (value as? String).flatMap(Double.init) ?? (value as? NSNumber)?.doubleValue
+        guard let number, number >= 0 else { return nil }
+        return number * 1_000_000
+    }
+
+    private static func dollars(_ value: Double) -> String {
+        value >= 1 && value == value.rounded() ? String(format: "$%.0f", value) : String(format: "$%.2f", value)
     }
 
     /// This device, a `.local` or single-word name, or a private, link-local or carrier-grade NAT (Tailscale) IPv4 address.
@@ -84,6 +137,13 @@ struct AIModelAccess: Codable, Equatable {
         if components.path.isEmpty { components.path = "/v1" }
         return components.string
     }
+}
+
+struct AIModelInfo: Equatable {
+    var id: String
+    var name: String
+    /// The id when the name differs, and the price when the provider gives one.
+    var detail: String
 }
 
 struct AITool {
@@ -145,6 +205,8 @@ enum AIModelError: LocalizedError, Equatable {
                 return label == AIProviderKind.aiProxy.title
                     ? "AI Proxy signed this device out. Sign in again in Chat's AI settings."
                     : "\(label) rejected the API key. Check it in Chat's AI settings."
+            case 0:
+                return "\(label) didn't answer."
             case 402, 429:
                 return "\(label): \(message.isEmpty ? "the request was refused (\(status))." : message)"
             default:

@@ -127,7 +127,8 @@ final class AISettingsViewController: UITableViewController, UITextFieldDelegate
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
         switch sections[section] {
         case .proxyAccount: return store.key(for: .aiProxy) == nil ? 1 : 3
-        case .provider, .address, .key, .model, .proxyServer: return 1
+        case .model: return 2
+        case .provider, .address, .key, .proxyServer: return 1
         }
     }
 
@@ -162,8 +163,8 @@ final class AISettingsViewController: UITableViewController, UITextFieldDelegate
             let source = store.provider == .anthropic ? "platform.claude.com" : "openrouter.ai/keys"
             return "Create a key at \(source). It is kept in this device's Keychain and sent to the robot with each command over the encrypted connection. The robot doesn't keep it."
         case .model:
-            if store.provider == .local { return "The model's name as the server lists it. It must accept images and tool calls." }
-            return "Leave empty for \(store.provider.defaultModel). The model must accept images and tool calls."
+            if store.provider == .local { return "Type the model's name as the server lists it, or choose it from the server's list. It must accept images and tool calls." }
+            return "Leave empty for \(store.provider.defaultModel), type a model's name, or choose from the provider's list."
         case .proxyServer:
             return "Test uses Stripe's test mode and separate accounts."
         }
@@ -237,6 +238,15 @@ final class AISettingsViewController: UITableViewController, UITextFieldDelegate
             }
             return cell
 
+        case .model where indexPath.row == 1:
+            let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
+            var content = cell.defaultContentConfiguration()
+            content.text = "Choose from Available Models…"
+            content.textProperties.color = view.tintColor
+            content.image = UIImage(systemName: "list.bullet")
+            cell.contentConfiguration = content
+            return cell
+
         case .model:
             let kind = store.provider
             let model = store.model(for: kind)
@@ -278,7 +288,14 @@ final class AISettingsViewController: UITableViewController, UITextFieldDelegate
                 refreshProxyStatus()
                 tableView.reloadData()
             }
-        case .provider, .address, .key, .model, .proxyServer:
+        case .model:
+            guard indexPath.row == 1 else { return }
+            // Save a key or address still being typed, since the list is fetched with them.
+            view.endEditing(true)
+            present(AIModelPickerViewController.makeSheet(kind: store.provider) { [weak self] in
+                self?.tableView.reloadData()
+            }, animated: true)
+        case .provider, .address, .key, .proxyServer:
             break
         }
     }

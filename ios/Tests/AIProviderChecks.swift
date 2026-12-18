@@ -136,6 +136,41 @@ struct AIProviderChecks {
         precondition(AIModelAccess.localBaseURL(from: "  ") == nil)
         print("PASS: local servers are reached over http without a key header")
 
+        // Model lists
+        let openRouter = AIModelAccess(format: .openAI, baseURL: AIModelAccess.openRouterBaseURL, key: "", model: "", label: "OpenRouter")
+        var listRequest = try openRouter.modelsRequest()
+        precondition(listRequest.url?.absoluteString == "https://openrouter.ai/api/v1/models" && listRequest.httpMethod == "GET")
+        precondition(listRequest.value(forHTTPHeaderField: "Authorization") == nil)
+        let vision: [String: Any] = ["architecture": ["input_modalities": ["text", "image"]], "supported_parameters": ["tools", "max_tokens"]]
+        var listed = try openRouter.models(from: data(["data": [
+            vision.merging(["id": "anthropic/claude-opus-5.5", "name": "Anthropic: Claude Opus 5.5",
+                            "pricing": ["prompt": "0.000004", "completion": "0.00002"]]) { $1 },
+            vision.merging(["id": "x/free", "name": "Free One", "pricing": ["prompt": "0", "completion": "0"]]) { $1 },
+            ["id": "x/text-only", "name": "Text", "architecture": ["input_modalities": ["text"]], "supported_parameters": ["tools"]],
+            ["id": "x/no-tools", "name": "No tools", "architecture": ["input_modalities": ["text", "image"]], "supported_parameters": ["max_tokens"]],
+            vision.merging(["id": "x/free", "name": "Duplicate"]) { $1 },
+        ]]), status: 200)
+        precondition(listed.map(\.id) == ["anthropic/claude-opus-5.5", "x/free"])
+        precondition(listed[0].name == "Anthropic: Claude Opus 5.5")
+        precondition(listed[0].detail == "anthropic/claude-opus-5.5 · $4 in · $20 out per million tokens")
+        precondition(listed[1].detail == "x/free · Free")
+        listRequest = try claude.modelsRequest()
+        precondition(listRequest.url?.absoluteString == "https://api.anthropic.com/v1/models?limit=1000")
+        precondition(listRequest.value(forHTTPHeaderField: "x-api-key") == "sk-ant-test")
+        listed = try claude.models(from: data(["data": [["id": "claude-opus-5-5", "display_name": "Claude Opus 5.5", "type": "model"]], "has_more": false]), status: 200)
+        precondition(listed == [AIModelInfo(id: "claude-opus-5-5", name: "Claude Opus 5.5", detail: "claude-opus-5-5")])
+        let studio = AIModelAccess(format: .openAI, baseURL: "http://studio.local:1234/v1", key: "", model: "", label: "Local Server")
+        listRequest = try studio.modelsRequest()
+        precondition(listRequest.url?.absoluteString == "http://studio.local:1234/v1/models")
+        listed = try studio.models(from: data(["object": "list", "data": [["id": "qwen/qwen3-vl-8b", "object": "model"],
+                                                                         ["id": "text-embedding-nomic-embed-text-v1.5", "object": "model"]]]), status: 200)
+        precondition(listed == [AIModelInfo(id: "qwen/qwen3-vl-8b", name: "qwen/qwen3-vl-8b", detail: "")])
+        do {
+            _ = try claude.models(from: data(["type": "error", "error": ["message": "invalid x-api-key"]]), status: 401)
+            fatalError("401 was not reported")
+        } catch AIModelError.http {}
+        print("PASS: model lists from OpenRouter, Claude and a local server; models without images or tools are left out")
+
         // Keys never go over plain http to the internet, or to a malformed address.
         for address in ["http://openrouter.ai/api/v1", "http://8.8.8.8/v1", "http://172.32.0.1/v1", "http://100.128.0.1/v1", "ftp://x", "", "https://"] {
             let bad = AIModelAccess(format: .openAI, baseURL: address, key: "k", model: "m", label: "OpenRouter")
