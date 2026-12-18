@@ -9,7 +9,7 @@
 import Foundation
 
 enum AIProviderKind: String, Codable, CaseIterable {
-    case onDevice, aiProxy, openRouter, anthropic
+    case onDevice, aiProxy, openRouter, anthropic, local
 
     var title: String {
         switch self {
@@ -17,12 +17,13 @@ enum AIProviderKind: String, Codable, CaseIterable {
         case .aiProxy: return "AI Proxy"
         case .openRouter: return "OpenRouter"
         case .anthropic: return "Claude"
+        case .local: return "Local Server"
         }
     }
 
     var defaultModel: String {
         switch self {
-        case .onDevice: return ""
+        case .onDevice, .local: return ""
         case .aiProxy, .openRouter: return "anthropic/claude-opus-5.5"
         case .anthropic: return "claude-opus-5-5"
         }
@@ -50,11 +51,38 @@ struct AIModelAccess: Codable, Equatable {
     static let openRouterBaseURL = "https://openrouter.ai/api/v1"
     static let anthropicBaseURL = "https://api.anthropic.com/v1"
 
-    /// Keys only ever leave for an https host.
+    /// Keys only ever leave for an https host. Plain http is for a server on the local network, such as LM Studio.
     var endpoint: URL? {
         let path = format == .anthropic ? "/messages" : "/chat/completions"
-        guard let url = URL(string: baseURL + path), url.scheme == "https", url.host?.isEmpty == false else { return nil }
-        return url
+        guard let url = URL(string: baseURL + path), let host = url.host, !host.isEmpty else { return nil }
+        if url.scheme == "https" { return url }
+        return url.scheme == "http" && Self.isLocalHost(host) ? url : nil
+    }
+
+    /// This device, a `.local` or single-word name, or a private, link-local or carrier-grade NAT (Tailscale) IPv4 address.
+    static func isLocalHost(_ host: String) -> Bool {
+        let host = host.lowercased()
+        if host == "localhost" || host.hasSuffix(".local") { return true }
+        let parts = host.split(separator: ".", omittingEmptySubsequences: false)
+        if parts.count == 1 { return !host.contains(":") }
+        let octets = parts.compactMap { UInt8($0) }
+        guard parts.count == 4, octets.count == 4 else { return false }
+        switch (octets[0], octets[1]) {
+        case (10, _), (127, _), (192, 168), (169, 254): return true
+        case (172, 16...31), (100, 64...127): return true
+        default: return false
+        }
+    }
+
+    /// Turns what someone types for a local server ("192.168.1.20:1234") into an API root ("http://192.168.1.20:1234/v1").
+    static func localBaseURL(from text: String) -> String? {
+        var text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return nil }
+        if !text.contains("://") { text = "http://" + text }
+        while text.hasSuffix("/") { text.removeLast() }
+        guard var components = URLComponents(string: text), components.host?.isEmpty == false else { return nil }
+        if components.path.isEmpty { components.path = "/v1" }
+        return components.string
     }
 }
 
@@ -110,7 +138,7 @@ enum AIModelError: LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         case .badAddress(let label):
-            return "\(label): the server address isn't a secure (https) address."
+            return "\(label): the address must be https, or http for a server on the local network."
         case .http(let label, let status, let message):
             switch status {
             case 401:
@@ -206,7 +234,8 @@ struct AINavigationConversation {
                 body["fallbacks"] = "default"
             }
         case .openAI:
-            request.setValue("Bearer \(access.key)", forHTTPHeaderField: "Authorization")
+            // A local server usually needs no key.
+            if !access.key.isEmpty { request.setValue("Bearer \(access.key)", forHTTPHeaderField: "Authorization") }
             request.setValue("TinyBot", forHTTPHeaderField: "X-Title")
             body["max_tokens"] = 4000
             body["messages"] = [["role": "system", "content": system]] + messages

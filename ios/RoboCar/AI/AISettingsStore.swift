@@ -66,6 +66,15 @@ final class AISettingsStore {
         set { defaults.set(newValue.rawValue, forKey: "ai.proxy.server"); changed() }
     }
 
+    /// The local server's API root as typed, e.g. `http://192.168.1.20:1234/v1`.
+    var localAddress: String {
+        get { defaults.string(forKey: "ai.local.address") ?? "" }
+        set {
+            defaults.set(AIModelAccess.localBaseURL(from: newValue) ?? "", forKey: "ai.local.address")
+            changed()
+        }
+    }
+
     // MARK: - Keys
 
     /// The saved key for a provider. AI Proxy keeps one per server, so switching servers doesn't sign out.
@@ -97,9 +106,13 @@ final class AISettingsStore {
     /// What to send the robot with a command, or nil for the on-device model.
     var access: AIModelAccess? {
         let kind = provider
+        if kind == .local {
+            guard setupProblem == nil else { return nil }
+            return AIModelAccess(format: .openAI, baseURL: localAddress, key: key(for: .local) ?? "", model: model(for: .local), label: kind.title)
+        }
         guard kind != .onDevice, let key = key(for: kind) else { return nil }
         switch kind {
-        case .onDevice:
+        case .onDevice, .local:
             return nil
         case .aiProxy:
             return AIModelAccess(format: .openAI, baseURL: proxyServer.baseURL, key: key, model: model(for: kind), label: kind.title)
@@ -117,6 +130,11 @@ final class AISettingsStore {
         case .aiProxy: return key(for: .aiProxy) == nil ? "Sign in to AI Proxy in AI settings, or choose another model." : nil
         case .openRouter: return key(for: .openRouter) == nil ? "Add your OpenRouter key in AI settings, or choose another model." : nil
         case .anthropic: return key(for: .anthropic) == nil ? "Add your Claude API key in AI settings, or choose another model." : nil
+        case .local:
+            let access = AIModelAccess(format: .openAI, baseURL: localAddress, key: "", model: "", label: "")
+            if localAddress.isEmpty { return "Add your local server's address in AI settings, or choose another model." }
+            if access.endpoint == nil { return "The local server's address must be on your network (or https). Fix it in AI settings." }
+            return model(for: .local).isEmpty ? "Add the local server's model name in AI settings, or choose another model." : nil
         }
     }
 
@@ -132,6 +150,7 @@ final class AISettingsStore {
         case .aiProxy: return "aiproxy-\(proxyServer.rawValue)"
         case .openRouter: return "openrouter"
         case .anthropic: return "anthropic"
+        case .local: return "local"
         }
     }
 

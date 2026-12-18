@@ -9,11 +9,11 @@ import UIKit
 
 final class AISettingsViewController: UITableViewController, UITextFieldDelegate {
     private enum Section {
-        case provider, proxyAccount, key, model, proxyServer
+        case provider, proxyAccount, address, key, model, proxyServer
     }
 
     private enum FieldTag: Int {
-        case key = 1, model
+        case key = 1, model, address
     }
 
     private let store = AISettingsStore.shared
@@ -27,6 +27,7 @@ final class AISettingsViewController: UITableViewController, UITextFieldDelegate
         case .onDevice: return [.provider]
         case .aiProxy: return [.provider, .proxyAccount, .model, .proxyServer]
         case .openRouter, .anthropic: return [.provider, .key, .model]
+        case .local: return [.provider, .address, .model, .key]
         }
     }
 
@@ -125,17 +126,17 @@ final class AISettingsViewController: UITableViewController, UITextFieldDelegate
 
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
         switch sections[section] {
-        case .provider: return AIProviderKind.allCases.count
         case .proxyAccount: return store.key(for: .aiProxy) == nil ? 1 : 3
-        case .key, .model, .proxyServer: return 1
+        case .provider, .address, .key, .model, .proxyServer: return 1
         }
     }
 
     override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
         switch sections[section] {
-        case .provider: return "Navigation commands run on"
+        case .provider: return nil
         case .proxyAccount: return store.proxyServer == .test ? "Account (Test server)" : "Account"
-        case .key: return store.provider == .anthropic ? "Claude API key" : "OpenRouter key"
+        case .address: return "Server address"
+        case .key: return store.provider == .anthropic ? "Claude API key" : store.provider == .local ? "API key (optional)" : "OpenRouter key"
         case .model: return "Model"
         case .proxyServer: return "Developer"
         }
@@ -144,15 +145,24 @@ final class AISettingsViewController: UITableViewController, UITextFieldDelegate
     override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
         switch sections[section] {
         case .provider:
-            return store.provider == .onDevice
-                ? "Apple Intelligence on the robot's iPhone. Nothing leaves the robot."
-                : "The robot sends each step's camera frame, position and your command to the model, so it needs an internet connection."
+            switch store.provider {
+            case .onDevice:
+                return "Navigation commands run on Apple Intelligence on the robot's iPhone. Nothing leaves the robot."
+            case .local:
+                return "The robot sends each step's camera frame, position and your command to a model server on your network, such as LM Studio or Ollama."
+            case .aiProxy, .openRouter, .anthropic:
+                return "The robot sends each step's camera frame, position and your command to the model, so it needs an internet connection."
+            }
+        case .address:
+            return "The robot calls this address, so use the computer's network name or IP address, not localhost. In LM Studio, start the server and turn on Serve on Local Network. /v1 is added if you leave the path out."
         case .proxyAccount:
             return proxyMessage ?? "One pay-as-you-go account for every model, billed daily to your card. No key to manage."
         case .key:
+            if store.provider == .local { return "Only if your server asks for one." }
             let source = store.provider == .anthropic ? "platform.claude.com" : "openrouter.ai/keys"
             return "Create a key at \(source). It is kept in this device's Keychain and sent to the robot with each command over the encrypted connection. The robot doesn't keep it."
         case .model:
+            if store.provider == .local { return "The model's name as the server lists it. It must accept images and tool calls." }
             return "Leave empty for \(store.provider.defaultModel). The model must accept images and tool calls."
         case .proxyServer:
             return "Test uses Stripe's test mode and separate accounts."
@@ -162,15 +172,29 @@ final class AISettingsViewController: UITableViewController, UITextFieldDelegate
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         switch sections[indexPath.section] {
         case .provider:
-            let kind = AIProviderKind.allCases[indexPath.row]
-            let cell = UITableViewCell(style: .subtitle, reuseIdentifier: nil)
+            let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
             var content = cell.defaultContentConfiguration()
-            content.text = kind == .onDevice ? "On-Device" : kind == .openRouter ? "My OpenRouter Key" : kind == .anthropic ? "My Claude API Key" : "AI Proxy"
-            content.secondaryText = providerDetail(kind)
-            content.secondaryTextProperties.color = .secondaryLabel
-            content.image = UIImage(systemName: providerIcon(kind))
+            content.text = "Provider"
             cell.contentConfiguration = content
-            cell.accessoryType = kind == store.provider ? .checkmark : .none
+            cell.selectionStyle = .none
+            var configuration = UIButton.Configuration.plain()
+            configuration.title = menuTitle(store.provider)
+            configuration.image = UIImage(systemName: "chevron.up.chevron.down")
+            configuration.imagePlacement = .trailing
+            configuration.imagePadding = 6
+            configuration.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(scale: .small)
+            configuration.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 0)
+            let button = UIButton(configuration: configuration)
+            button.accessibilityLabel = "Provider: \(menuTitle(store.provider))"
+            button.showsMenuAsPrimaryAction = true
+            button.menu = UIMenu(children: AIProviderKind.allCases.map { kind in
+                UIAction(title: menuTitle(kind), subtitle: providerDetail(kind), image: UIImage(systemName: providerIcon(kind)),
+                         state: kind == store.provider ? .on : .off) { [weak self] _ in
+                    self?.select(kind)
+                }
+            })
+            button.sizeToFit()
+            cell.accessoryView = button
             return cell
 
         case .proxyAccount:
@@ -194,9 +218,18 @@ final class AISettingsViewController: UITableViewController, UITextFieldDelegate
             cell.contentConfiguration = content
             return cell
 
+        case .address:
+            let cell = fieldCell(tag: .address, text: store.localAddress, placeholder: "http://192.168.1.20:1234/v1")
+            if let field = cell.contentView.subviews.first as? UITextField {
+                field.keyboardType = .URL
+                field.accessibilityLabel = "Server address"
+            }
+            return cell
+
         case .key:
             let kind = store.provider
-            let cell = fieldCell(tag: .key, text: store.key(for: kind), placeholder: kind == .anthropic ? "sk-ant-…" : "sk-or-…")
+            let cell = fieldCell(tag: .key, text: store.key(for: kind),
+                                 placeholder: kind == .anthropic ? "sk-ant-…" : kind == .local ? "None" : "sk-or-…")
             if let field = cell.contentView.subviews.first as? UITextField {
                 field.isSecureTextEntry = true
                 field.textContentType = .password
@@ -207,7 +240,8 @@ final class AISettingsViewController: UITableViewController, UITextFieldDelegate
         case .model:
             let kind = store.provider
             let model = store.model(for: kind)
-            let cell = fieldCell(tag: .model, text: model == kind.defaultModel ? nil : model, placeholder: kind.defaultModel)
+            let cell = fieldCell(tag: .model, text: model == kind.defaultModel ? nil : model,
+                                 placeholder: kind == .local ? "qwen/qwen3-vl-8b" : kind.defaultModel)
             (cell.contentView.subviews.first as? UITextField)?.accessibilityLabel = "Model name"
             return cell
 
@@ -234,13 +268,6 @@ final class AISettingsViewController: UITableViewController, UITextFieldDelegate
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
         switch sections[indexPath.section] {
-        case .provider:
-            view.endEditing(true)
-            let kind = AIProviderKind.allCases[indexPath.row]
-            guard kind != store.provider else { return }
-            store.provider = kind
-            refreshProxyStatus()
-            tableView.reloadData()
         case .proxyAccount:
             if store.key(for: .aiProxy) == nil {
                 signIn()
@@ -251,8 +278,26 @@ final class AISettingsViewController: UITableViewController, UITextFieldDelegate
                 refreshProxyStatus()
                 tableView.reloadData()
             }
-        case .key, .model, .proxyServer:
+        case .provider, .address, .key, .model, .proxyServer:
             break
+        }
+    }
+
+    private func select(_ kind: AIProviderKind) {
+        view.endEditing(true)
+        guard kind != store.provider else { return }
+        store.provider = kind
+        refreshProxyStatus()
+        tableView.reloadData()
+    }
+
+    private func menuTitle(_ kind: AIProviderKind) -> String {
+        switch kind {
+        case .onDevice: return "On-Device"
+        case .aiProxy: return "AI Proxy"
+        case .openRouter: return "OpenRouter Key"
+        case .anthropic: return "Claude API Key"
+        case .local: return "Local Server"
         }
     }
 
@@ -265,6 +310,8 @@ final class AISettingsViewController: UITableViewController, UITextFieldDelegate
             return (store.key(for: .aiProxy) == nil ? "Not signed in" : store.proxyEmail ?? "Signed in") + badge
         case .openRouter, .anthropic:
             return store.key(for: kind) == nil ? "No key yet" : store.model(for: kind)
+        case .local:
+            return store.localAddress.isEmpty ? "LM Studio, Ollama…" : store.model(for: .local).isEmpty ? "No model yet" : store.model(for: .local)
         }
     }
 
@@ -273,6 +320,7 @@ final class AISettingsViewController: UITableViewController, UITextFieldDelegate
         case .onDevice: return "iphone"
         case .aiProxy: return "creditcard"
         case .openRouter, .anthropic: return "key"
+        case .local: return "desktopcomputer"
         }
     }
 
@@ -314,15 +362,19 @@ final class AISettingsViewController: UITableViewController, UITextFieldDelegate
         let kind = store.provider
         switch FieldTag(rawValue: textField.tag) {
         case .key:
-            guard kind == .openRouter || kind == .anthropic else { return }
+            guard kind == .openRouter || kind == .anthropic || kind == .local else { return }
             store.setKey(textField.text, for: kind)
+        case .address:
+            guard kind == .local else { return }
+            store.localAddress = textField.text ?? ""
+            textField.text = store.localAddress
         case .model:
             guard kind != .onDevice else { return }
             store.setModel(textField.text ?? "", for: kind)
         case nil:
             return
         }
-        // The provider rows show whether a key is saved and which model is in use.
+        // The provider menu shows whether each one is set up.
         if let section = sections.firstIndex(of: .provider) {
             tableView.reloadSections(IndexSet(integer: section), with: .none)
         }

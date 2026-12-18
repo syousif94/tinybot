@@ -39,15 +39,16 @@ Chat sends navigation goals and displays host acceptance, current progress, arri
 
 ### Chat's AI model
 
-The pill in Chat's top corner names the model that runs navigation commands and opens **AI Model** settings:
+The pill in Chat's top corner names the model that runs navigation commands and opens **AI Model** settings. Its **Provider** menu switches between the providers, and the page below shows the chosen one's settings:
 
 - **On-Device**: Apple Intelligence on the robot's iPhone, as before. Nothing leaves the robot.
 - **AI Proxy**: sign in by email at aiproxy.sammyy.dev and pay as you go; no key to manage. The account row shows today's spend, **Manage Account** opens the dashboard in the app, and the Developer section switches between the Live and Test servers (a key is kept per server).
-- **My OpenRouter Key** and **My Claude API Key**: paste a key; requests go straight to openrouter.ai or api.anthropic.com.
+- **OpenRouter Key** and **Claude API Key**: paste a key; requests go straight to openrouter.ai or api.anthropic.com.
+- **Local Server**: a model server on your network that speaks the OpenAI chat format, such as LM Studio or Ollama. Enter its address (`192.168.1.20:1234` becomes `http://192.168.1.20:1234/v1`), the model's name as the server lists it, and a key only if the server wants one. The robot makes the calls, so the address must be reachable from the robot: not `localhost`, and in LM Studio turn on Serve on Local Network.
 
-Each cloud provider has a model name field; empty means `anthropic/claude-opus-5.5` (AI Proxy, OpenRouter) or `claude-opus-5-5` (Claude). The model must accept images and tool calls.
+Each cloud provider has a model name field; empty means `anthropic/claude-opus-5.5` (AI Proxy, OpenRouter) or `claude-opus-5-5` (Claude); a local server has no default. The model must accept images and tool calls.
 
-Keys are stored in the controller's Keychain (`com.robocar.ai`), never in the robot's. The controller sends the provider, model and key with each command over the paired, encrypted connection (`modelAccess` in the `nlCommand` message); the robot calls the model itself, since it has the camera and the map, and forgets the key when the command ends. The Communication Log shows only the provider's name. The robot therefore needs an internet connection, and only calls `https` addresses. A provider that still needs its key or sign-in refuses to send rather than falling back to another model. A robot running an older build ignores `modelAccess` and uses the on-device model, so update both devices.
+Keys are stored in the controller's Keychain (`com.robocar.ai`), never in the robot's. The controller sends the provider, model and key with each command over the paired, encrypted connection (`modelAccess` in the `nlCommand` message); the robot calls the model itself, since it has the camera and the map, and forgets the key when the command ends. The Communication Log shows only the provider's name. The robot therefore needs an internet connection, and only calls `https` addresses, or plain `http` for a local server whose host is a `.local` or single-word name or a private, link-local or Tailscale (100.64/10) IPv4 address. A provider that still needs its key, sign-in or address refuses to send rather than falling back to another model. A robot running an older build ignores `modelAccess` and uses the on-device model, so update both devices.
 
 With a cloud model each step sends the prompt and an upright camera frame scaled to 1024 px; the step ends once the model sets a target or declares arrival. Key, billing and limit errors come back as the command's error text. Request building and reply parsing for both API formats are in `RoboCar/AI/AIProvider.swift`, checked without the app:
 

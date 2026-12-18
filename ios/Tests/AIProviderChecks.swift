@@ -122,8 +122,22 @@ struct AIProviderChecks {
         } catch AIModelError.unreadable {}
         print("PASS: provider errors are worded for Chat")
 
-        // Keys never go to a plain http or malformed address.
-        for address in ["http://openrouter.ai/api/v1", "ftp://x", "", "https://"] {
+        // A local server (LM Studio): plain http on the local network, and no key header without a key.
+        for address in ["http://192.168.1.20:1234/v1", "http://studio.local:1234/v1", "http://macmini:1234/v1",
+                        "http://100.101.102.103:1234/v1", "http://localhost:1234/v1", "https://lm.example.com/v1"] {
+            let local = AIModelAccess(format: .openAI, baseURL: address, key: "", model: "qwen", label: "Local Server")
+            let localRequest = try AINavigationConversation(access: local, system: "", tools: tools).request()
+            precondition(localRequest.url?.absoluteString == address + "/chat/completions")
+            precondition(localRequest.value(forHTTPHeaderField: "Authorization") == nil)
+        }
+        precondition(AIModelAccess.localBaseURL(from: " 192.168.1.20:1234/ ") == "http://192.168.1.20:1234/v1")
+        precondition(AIModelAccess.localBaseURL(from: "http://studio.local:1234/api/v0") == "http://studio.local:1234/api/v0")
+        precondition(AIModelAccess.localBaseURL(from: "https://lm.example.com") == "https://lm.example.com/v1")
+        precondition(AIModelAccess.localBaseURL(from: "  ") == nil)
+        print("PASS: local servers are reached over http without a key header")
+
+        // Keys never go over plain http to the internet, or to a malformed address.
+        for address in ["http://openrouter.ai/api/v1", "http://8.8.8.8/v1", "http://172.32.0.1/v1", "http://100.128.0.1/v1", "ftp://x", "", "https://"] {
             let bad = AIModelAccess(format: .openAI, baseURL: address, key: "k", model: "m", label: "OpenRouter")
             do {
                 _ = try AINavigationConversation(access: bad, system: "", tools: []).request()
