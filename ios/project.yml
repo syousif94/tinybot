@@ -54,6 +54,10 @@ targets:
         excludes:
           - Info.plist
           - Info-Catalyst.plist
+      # The ESP32 firmware image, flashed from the Mac app's Firmware page.
+      - path: ../esp32/dist
+        type: folder
+        buildPhase: resources
     dependencies:
       - package: ZIPFoundation
       - package: CollisionQueries

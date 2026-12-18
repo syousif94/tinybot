@@ -27,7 +27,20 @@ Device labels use `UIDevice.current.name` and refresh on authenticated reconnect
 
 ## Drive Ramp
 
-The robot is tall for its wheelbase, so a sudden change in forward power tips it over. Every motor command goes through `ESP32BLEManager.setAllMotors`, which changes the forward/back part of the command (the mean of the motors) no faster than `driveRampRate` (200% of full power per second) and skips the dead band below 30%, where the wheels do not turn. Turning is not ramped. A 55% cruise reaches a stop in about 0.15 seconds, so stopping distances are slightly longer. Lower `driveRampRate` if the robot still tips. The ramp runs in the app: if Bluetooth drops, the board's own watchdog still cuts the motors at once.
+The robot is tall for its wheelbase, so a sudden change in forward power tips it over. The board's firmware ramps forward power itself (`esp32/src/ramp.rs`), including when its watchdog stops the motors; the app sends motor powers as they are. This needs firmware 0.2.0 or later.
+
+## Flashing the Board's Firmware (Mac)
+
+On Mac, Settings has a **Firmware** page (under Robot on the controller, and on the brain's ESP32 Board page). Connect the board's USB port to the Mac. The page lists the USB serial ports it finds, with the firmware version each board reports (boards running firmware older than 0.2.0 do not report one). Select a board and choose **Flash Firmware** to write the image included with the app, or **Choose File…** for another merged `.bin`. The page shows progress, checks what was written against the image and restarts the board. The board's saved Wi-Fi network and radio mode are kept.
+
+If the board does not enter its bootloader by itself, hold BOOT, tap RESET (EN), release BOOT, and flash again. Close any serial monitor first: only one program can use the port.
+
+The included image is `esp32/dist/tinybot-esp32-<version>.bin`, built by `esp32/scripts/build-release.sh` and bundled as the `dist` folder. The flasher speaks the ESP32 ROM bootloader protocol directly (`RoboCar/Firmware/ESP32Flasher.swift`), so nothing else needs installing. Its protocol code is checked against a simulated chip, without the app or a board:
+
+```sh
+xcrun swiftc RoboCar/Firmware/ESP32Flasher.swift Tests/ESP32FlasherChecks.swift -o /tmp/tinybot-flasher-checks
+/tmp/tinybot-flasher-checks
+```
 
 ## Controller Panels
 

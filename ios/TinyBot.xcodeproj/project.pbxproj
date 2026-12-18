@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		32167EBA1E5B73A234DCD5A8 /* dist in Resources */ = {isa = PBXBuildFile; fileRef = 182FF2B7F1D19741609350DA /* dist */; };
 		79A0B7F581B24B1825A901B1 /* ZIPFoundation in Frameworks */ = {isa = PBXBuildFile; productRef = 3FCEB5EDC9DC74DDA412010C /* ZIPFoundation */; };
 		7CCBE600A7DB83C7A006951C /* IrohLib in Frameworks */ = {isa = PBXBuildFile; productRef = 0A770E8C2EF2F9A43913A5D7 /* IrohLib */; };
 		83022E07B03047E9FE9AAA96 /* WebRTC in Frameworks */ = {isa = PBXBuildFile; productRef = E531456539CAA9479F381526 /* WebRTC */; };
@@ -15,6 +16,7 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		182FF2B7F1D19741609350DA /* dist */ = {isa = PBXFileReference; lastKnownFileType = folder; name = dist; path = ../esp32/dist; sourceTree = SOURCE_ROOT; };
 		AB8214604A612441663DFD7B /* TinyBot.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = TinyBot.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		D0A2E043307294BB4184B372 /* CollisionQueries */ = {isa = PBXFileReference; lastKnownFileType = folder; name = CollisionQueries; path = CollisionQueries; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
@@ -25,6 +27,8 @@
 			membershipExceptions = (
 				"Info-Catalyst.plist",
 				Info.plist,
+				"RoboCar-Catalyst.entitlements",
+				RoboCar.entitlements,
 			);
 			target = 70D488AB60AFC0BC004A9386 /* TinyBot */;
 		};
@@ -65,6 +69,7 @@
 		3083F19E2A22CA225B7266DF = {
 			isa = PBXGroup;
 			children = (
+				182FF2B7F1D19741609350DA /* dist */,
 				C43C45D913775B4713CA6F0E /* Packages */,
 				939D70AADDFD157EAB111408 /* RoboCar */,
 				D056863570977353B7F287C8 /* Products */,
@@ -124,7 +129,7 @@
 			isa = PBXProject;
 			attributes = {
 				BuildIndependentTargetsInParallel = YES;
-				LastUpgradeCheck = 1430;
+				LastUpgradeCheck = 1600;
 				TargetAttributes = {
 					70D488AB60AFC0BC004A9386 = {
 						DevelopmentTeam = 5E7D5R7C83;
@@ -163,6 +168,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				32167EBA1E5B73A234DCD5A8 /* dist in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

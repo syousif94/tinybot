@@ -188,26 +188,6 @@ class ESP32BLEManager: NSObject {
     
     /// Heartbeat interval — must be well under the ESP32's 500ms watchdog timeout
     private let heartbeatInterval: TimeInterval = 0.2
-
-    // Drive ramp. The robot is tall for its wheelbase, so a step in forward
-    // power pitches it over: onto its face when it stops, onto its back when
-    // it starts. The forward/back part of every command (the mean of the
-    // motors) therefore changes no faster than `driveRampRate`; the turning
-    // part (each motor's difference from that mean) is passed through at once.
-
-    /// Fastest change of forward power, in percent of full power per second.
-    /// Lower is gentler: 200 takes a 55% cruise to a stop in about 0.13 s
-    /// once the dead band is skipped, and full power to a stop in 0.35 s.
-    static let driveRampRate: Float = 200
-    /// Forward power below this does not turn the wheels, so the ramp skips it.
-    static let driveRampDeadBand: Float = 30
-
-    /// Motor powers last asked for, in the callers' sign (positive = forward).
-    private var motorTarget: [Float] = [0, 0, 0, 0]
-    /// Forward power being sent now, on its way to the mean of `motorTarget`.
-    private var rampedForward: Float = 0
-    private var rampTimer: Timer?
-    private var lastRampTick: TimeInterval = 0
     
     /// Callback when WiFi credentials have been written
     var onWifiWriteResult: ((Bool) -> Void)?
@@ -340,88 +320,35 @@ class ESP32BLEManager: NSObject {
     
     // MARK: - Motor control
     
-    /// Set motor powers (sends 2 or 4 bytes depending on motorCount).
-    /// Forward power ramps to the new value (see `driveRampRate`); `immediate`
-    /// skips the ramp.
+    /// Set motor powers (sends 2 or 4 bytes depending on motorCount)
     /// Uses latest-value-wins: if a write is in flight, the new value
     /// replaces any pending value and is sent once the current write completes.
-    func setAllMotors(a: Int8, b: Int8, c: Int8, d: Int8, immediate: Bool = false) {
-        guard peripheral != nil, motorsChar != nil else {
-            resetDriveRamp()
-            return
-        }
-        motorTarget = [a, b, c, d].map { max(-100, min(100, Float($0))) }
-        let targetForward = motorTarget.reduce(0, +) / 4
-        if immediate {
-            rampedForward = targetForward
-        } else if rampTimer == nil {
-            // First step now, so a command is never delayed by a timer period.
-            rampedForward = Self.rampStep(from: rampedForward, to: targetForward, maxStep: Self.driveRampRate / 50)
-        }
-        writeRampedMotors()
-        if rampedForward == targetForward {
-            stopDriveRamp()
-        } else if rampTimer == nil {
-            lastRampTick = ProcessInfo.processInfo.systemUptime
-            let timer = Timer(timeInterval: 0.02, repeats: true) { [weak self] _ in self?.driveRampTick() }
-            RunLoop.main.add(timer, forMode: .common)
-            rampTimer = timer
-        }
-    }
-
-    /// One ramp step: `current` moved toward `target` by at most `maxStep`,
-    /// jumping across the dead band, where the motors give no torque.
-    static func rampStep(from current: Float, to target: Float, maxStep: Float) -> Float {
-        let delta = target - current
-        guard abs(delta) > maxStep else { return target }
-        let next = current + (delta > 0 ? maxStep : -maxStep)
-        guard abs(next) < driveRampDeadBand else { return next }
-        return delta > 0 ? min(target, driveRampDeadBand) : max(target, -driveRampDeadBand)
-    }
-
-    private func driveRampTick() {
-        guard peripheral != nil, motorsChar != nil else {
-            resetDriveRamp()
-            return
-        }
-        let now = ProcessInfo.processInfo.systemUptime
-        let elapsed = Float(min(0.1, max(0, now - lastRampTick)))
-        lastRampTick = now
-        let targetForward = motorTarget.reduce(0, +) / 4
-        rampedForward = Self.rampStep(from: rampedForward, to: targetForward, maxStep: Self.driveRampRate * elapsed)
-        writeRampedMotors()
-        if rampedForward == targetForward { stopDriveRamp() }
-    }
-
-    private func stopDriveRamp() {
-        rampTimer?.invalidate()
-        rampTimer = nil
-    }
-
-    private func resetDriveRamp() {
-        stopDriveRamp()
-        motorTarget = [0, 0, 0, 0]
-        rampedForward = 0
-    }
-
-    /// Send the target powers with their forward part replaced by `rampedForward`.
-    private func writeRampedMotors() {
-        let targetForward = motorTarget.reduce(0, +) / 4
+    func setAllMotors(a: Int8, b: Int8, c: Int8, d: Int8) {
         // Negate: motor wiring is reversed (positive software = backward physical)
-        let bytes = motorTarget.map { power -> UInt8 in
-            let ramped = max(-100, min(100, (power - targetForward + rampedForward).rounded()))
-            return UInt8(bitPattern: Int8(-ramped))
+        let a = -a, b = -b, c = -c, d = -d
+        guard peripheral != nil, motorsChar != nil else { return }
+        
+        let clampA = UInt8(bitPattern: max(-100, min(100, a)))
+        let clampB = UInt8(bitPattern: max(-100, min(100, b)))
+        
+        let data: Data
+        if motorCount == 2 {
+            data = Data([clampA, clampB])
+        } else {
+            let clampC = UInt8(bitPattern: max(-100, min(100, c)))
+            let clampD = UInt8(bitPattern: max(-100, min(100, d)))
+            data = Data([clampA, clampB, clampC, clampD])
         }
-        let data = Data(motorCount == 2 ? Array(bytes.prefix(2)) : bytes)
-
+        
         lastMotorData = data
-
-        if bytes.allSatisfy({ $0 == 0 }) && rampedForward == targetForward {
+        
+        let allZero = a == 0 && b == 0 && c == 0 && d == 0
+        if allZero {
             stopHeartbeat()
         } else {
             startHeartbeat()
         }
-
+        
         if isMotorWriteInFlight {
             // Replace any pending value with the latest
             pendingMotorData = data
@@ -826,7 +753,6 @@ class ESP32BLEManager: NSObject {
         isMotorWriteInFlight = false
         pendingMotorData = nil
         lastMotorData = nil
-        resetDriveRamp()
         stopHeartbeat()
         stopBatteryPolling()
     }

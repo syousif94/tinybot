@@ -267,6 +267,11 @@ class ControlPanelViewController: PanelViewController {
             self?.ble.toggleConnection()
         }
         var sections = [SettingsSection(rows: [status, toggle])]
+        #if targetEnvironment(macCatalyst)
+        sections.append(SettingsSection(rows: [
+            SettingsRow(title: "Firmware", icon: "memorychip", color: .systemIndigo) { [weak self] in self?.push(FirmwareUpdater.makePage()) }
+        ], footer: "Update the board over USB."))
+        #endif
         if let battery {
             let detail = battery.volts > 0 ? String(format: "%d%% · %.2f V", battery.percent, battery.volts) : "\(battery.percent)%"
             sections.append(SettingsSection(header: "Battery", rows: [

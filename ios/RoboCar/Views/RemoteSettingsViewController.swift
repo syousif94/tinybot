@@ -198,9 +198,15 @@ final class RemoteControlSettingsViewController: PanelViewController {
                               icon: "list.bullet.rectangle.portrait", color: .systemGray) { [weak self] in self?.showLog() }
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
+        var robotRows = [devices, servos]
+        #if targetEnvironment(macCatalyst)
+        robotRows.append(SettingsRow(title: "Firmware", icon: "memorychip", color: .systemIndigo) { [weak self] in
+            self?.navigation.pushViewController(FirmwareUpdater.makePage(), animated: true)
+        })
+        #endif
         return [
             SettingsSection(rows: [robot]),
-            SettingsSection(header: "Robot", rows: [devices, servos]),
+            SettingsSection(header: "Robot", rows: robotRows),
             SettingsSection(header: "Diagnostics", rows: [log], footer: "TinyBot \(version) (\(build))")
         ]
     }
