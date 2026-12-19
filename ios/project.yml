@@ -99,6 +99,8 @@ targets:
         LD_RUNPATH_SEARCH_PATHS: ["$(inherited)", "@executable_path/Frameworks"]
         SUPPORTED_PLATFORMS: iphoneos iphonesimulator
         SUPPORTS_MACCATALYST: YES
+        # iroh-ffi ships its Mac Catalyst library for Apple silicon only.
+        "EXCLUDED_ARCHS[sdk=macosx*]": x86_64
         SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
         SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD: NO
         SWIFT_APPROACHABLE_CONCURRENCY: YES

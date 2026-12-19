@@ -11,6 +11,8 @@ cd tinybot/ios && xcodegen generate
 xcodebuild -project TinyBot.xcodeproj -scheme TinyBot -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build
 ```
 
+The Mac app is the same target built for Mac Catalyst, for Apple silicon only (iroh-ffi has no Intel Mac Catalyst library). SelfStore builds, signs and notarizes it when the project is registered with `"platform": "macos"`; the `.dmg` and `.zip` are published as GitHub releases tagged `mac-v<version>-<build>`. SelfStore keeps one platform per project path and scheme, so set the platform back to `ios` afterwards for iPhone builds.
+
 App sources live in `RoboCar/` (a synced folder, so new files need no regeneration); standalone checks are in `Tests/`.
 
 ## Native Controller Connections
