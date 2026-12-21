@@ -2,7 +2,7 @@
 edition      = "2024"
 name         = "esp32-http-servo"
 rust-version = "1.93"
-version      = "0.2.0"
+version      = "0.2.1"
 
 [[bin]]
 name = "esp32-http-servo"

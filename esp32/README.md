@@ -60,8 +60,8 @@ Optional INA219 battery telemetry uses I2C0:
 `dist/tinybot-esp32-<version>.bin` is a ready-to-flash image of the default `two_motor` build: bootloader, partition table and app in one file, written at offset `0x0`. It contains no Wi-Fi network; save one over BLE or serial after flashing.
 
 - **TinyBot Mac app**: Settings > Firmware finds the board on USB and flashes this image. See `../ios/README.md`.
-- **espflash**: `espflash write-bin 0x0 dist/tinybot-esp32-0.2.0.bin`
-- **esptool**: `esptool.py --chip esp32 write_flash 0x0 dist/tinybot-esp32-0.2.0.bin`
+- **espflash**: `espflash write-bin 0x0 dist/tinybot-esp32-0.2.1.bin`
+- **esptool**: `esptool.py --chip esp32 write_flash 0x0 dist/tinybot-esp32-0.2.1.bin`
 
 To make a new one, raise `version` in `Cargo.toml` and run `scripts/build-release.sh`. It replaces the file in `dist/` and never includes `cfg.toml`.
 
@@ -83,9 +83,11 @@ Install the ESP Rust toolchain and flashing tool:
 
 ```bash
 cargo install espup espflash cargo-espflash
-espup install
+espup install --targets esp32 --toolchain-version 1.93.0.0
 source ~/export-esp.sh
 ```
+
+Use toolchain version 1.93.0.0. Firmware built with 1.100 hangs before its first line of code and the board restarts every 9 seconds (`rst:0x10 (RTCWDT_RTC_RESET)` on the serial console, with nothing printed after the bootloader). `scripts/build-release.sh` expects this version installed under the name `esp193` (add `--name esp193` to the command above).
 
 ## Build And Flash
 
