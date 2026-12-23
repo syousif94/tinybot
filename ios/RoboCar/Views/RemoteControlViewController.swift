@@ -179,6 +179,8 @@ final class RemoteControlViewController: PanelViewController, DeviceModeScreen {
         lastVideoFrameAt = Date()
         let timer = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in
             self?.recoverVideoIfStalled(force: false)
+            // Closing a sheet or the model editor isn't reported here, and pairing waits while one is open.
+            self?.updatePairingActive()
         }
         RunLoop.main.add(timer, forMode: .common)
         videoWatchdog = timer
@@ -523,8 +525,17 @@ final class RemoteControlViewController: PanelViewController, DeviceModeScreen {
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("--controller-checks") { return }
         #endif
+        updatePairingActive(connected: isConnected)
+    }
+
+    private func updatePairingActive(connected: Bool? = nil) {
+        let isConnected = connected ?? client.isConnected
         videoPairingController.setPairingActive(isCurrentMode && !isConnected && !pairingSuspendedForSettings && view.window != nil && presentedViewController == nil)
     }
+
+    #if DEBUG
+    var showsPairingCode: Bool { videoPairingController.showsCodeOrSpinner }
+    #endif
 
     private func resetRemoteMap() {
         remoteGrid.clear()
@@ -1253,9 +1264,9 @@ final class RemoteControlViewController: PanelViewController, DeviceModeScreen {
                 precondition(!videoPairingBackground.isHidden && videoPairingBackground.frame == cameraVideoView.frame)
                 videoPairingController.checkEmbeddedLayout()
                 try capture("controller-disconnected-\(Int(size.width))x\(Int(size.height))", root: view)
-                videoPairingController.checkEmbeddedConnecting()
+                videoPairingController.checkEmbeddedSpinners()
                 try capture("controller-connecting-\(Int(size.width))x\(Int(size.height))", root: view)
-                videoPairingController.endEmbeddedConnecting()
+                videoPairingController.endEmbeddedSpinners()
                 videoPairingController.checkEmbeddedScanner()
                 try capture("controller-scanner-\(Int(size.width))x\(Int(size.height))", root: view)
                 videoPairingController.prepareEmbeddedChecks()

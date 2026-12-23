@@ -216,7 +216,8 @@ extension ModeViewController {
         precondition(editor.view.window != nil, "The model editor stays open")
         precondition(RemoteControlIrohSession.shared.role == .controller)
         editor.dismiss(animated: false)
-        await settle()
+        await settle(1.5)
+        precondition(controller.showsPairingCode, "Pairing starts once the editor closes")
         try capture("7-controller-again")
 
         // Flips faster than the fade.

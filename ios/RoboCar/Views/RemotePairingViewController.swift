@@ -70,6 +70,7 @@ final class RemotePairingViewController: UITableViewController, AVCaptureMetadat
     private let invitationContent = UIScrollView()
     private let scannerControls = UIStackView()
     private let pairingActions = UIStackView()
+    private lazy var scanButton = embeddedButton("Scan", image: "qrcode.viewfinder", action: #selector(scan))
     /// Connects the robot's ESP32 board to this device, which then becomes the robot's brain.
     private lazy var boardButton: UIButton = {
         let button = embeddedButton("Pair", image: nil, action: #selector(connectBoard))
@@ -78,8 +79,9 @@ final class RemotePairingViewController: UITableViewController, AVCaptureMetadat
         return button
     }()
 
-    /// The Bluetooth rune, which SF Symbols doesn't include.
-    private static let bluetoothIcon = UIGraphicsImageRenderer(size: CGSize(width: 13, height: 20)).image { _ in
+    /// The Bluetooth rune, which SF Symbols doesn't include. As large as Scan's icon, because a button's spinner takes its icon's size.
+    private static let bluetoothIcon = UIGraphicsImageRenderer(size: CGSize(width: 22, height: 22)).image { context in
+        context.cgContext.translateBy(x: 4.75, y: 1)
         let rune = UIBezierPath()
         rune.move(to: CGPoint(x: 1.5, y: 5.5))
         for point in [CGPoint(x: 11, y: 14.5), CGPoint(x: 6.25, y: 19), CGPoint(x: 6.25, y: 1), CGPoint(x: 11, y: 5.5), CGPoint(x: 1.5, y: 14.5)] {
@@ -99,13 +101,6 @@ final class RemotePairingViewController: UITableViewController, AVCaptureMetadat
     private var stackedConstraints: [NSLayoutConstraint] = []
     private var sideBySide: Bool?
     private static let columnWidth: CGFloat = 130
-    /// Takes the pane while the last board or brain is being reconnected, or a new one connected.
-    private let connectingContent = UIStackView()
-    private let connectingIcon = UIImageView()
-    private let connectingTitle = UILabel()
-    private let connectingDetail = UILabel()
-    private let connectingSpinner = UIActivityIndicatorView(style: .medium)
-    private var showsConnecting = false
     private let cameraStatusLabel = UILabel()
     private let invitationSubtitle = UILabel()
     private var codeWidth: NSLayoutConstraint?
@@ -219,7 +214,7 @@ final class RemotePairingViewController: UITableViewController, AVCaptureMetadat
         pairingActive = active
         if active {
             updateConnecting()
-            if !showsConnecting { showQR() }
+            showQR()
         } else {
             stopPairing()
         }
@@ -271,11 +266,13 @@ final class RemotePairingViewController: UITableViewController, AVCaptureMetadat
         alternativeLabel.font = .systemFont(ofSize: 14)
         alternativeLabel.textColor = UIColor.white.withAlphaComponent(0.6)
         alternativeLabel.textAlignment = .center
-        let scanButton = embeddedButton("Scan", image: "qrcode.viewfinder", action: #selector(scan))
         pairingActions.translatesAutoresizingMaskIntoConstraints = false
         pairingActions.addArrangedSubview(scanButton)
         pairingActions.addArrangedSubview(boardButton)
         pairingActions.spacing = 10
+        pairingActions.distribution = .fillEqually
+        // Wide enough that swapping an icon for the spinner doesn't resize the buttons.
+        scanButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 110).isActive = true
         NotificationCenter.default.addObserver(self, selector: #selector(boardChanged), name: .esp32ConnectionChanged, object: nil)
         let content = inviteStack
         content.translatesAutoresizingMaskIntoConstraints = false
@@ -283,7 +280,6 @@ final class RemotePairingViewController: UITableViewController, AVCaptureMetadat
         invitationContent.addSubview(content)
         sideColumn.axis = .vertical
         sideColumn.spacing = 10
-        setupConnectingUI()
 
         cameraStatusLabel.text = "Scan the robot's pairing code"
         cameraStatusLabel.font = .systemFont(ofSize: 15, weight: .medium)
@@ -360,12 +356,20 @@ final class RemotePairingViewController: UITableViewController, AVCaptureMetadat
     }
 
     @objc private func connectBoard() {
-        ESP32BLEManager.shared.startScanning()
+        let ble = ESP32BLEManager.shared
+        guard ble.connectionState == .disconnected else {
+            ble.disconnect()
+            return
+        }
+        // The board takes over from looking for the last brain, which resumes if no board is found.
+        transport.disconnect()
+        ble.startScanning()
     }
 
     @objc private func boardChanged() {
         updateConnecting()
         updateProblem()
+        if pairingActive, ESP32BLEManager.shared.connectionState == .disconnected { transport.resumeAutomaticConnection() }
     }
 
     /// Under the buttons: why the code or the board isn't working.
@@ -374,82 +378,21 @@ final class RemotePairingViewController: UITableViewController, AVCaptureMetadat
         statusLabel.isHidden = statusLabel.text == nil
     }
 
-    // MARK: - Connecting
-
-    private func setupConnectingUI() {
-        connectingIcon.tintColor = .white
-        connectingIcon.contentMode = .scaleAspectFit
-        connectingIcon.preferredSymbolConfiguration = UIImage.SymbolConfiguration(pointSize: 30, weight: .medium)
-        connectingTitle.font = .systemFont(ofSize: 24, weight: .semibold)
-        connectingTitle.textColor = .white
-        connectingDetail.font = .systemFont(ofSize: 15)
-        connectingDetail.textColor = UIColor.white.withAlphaComponent(0.65)
-        for label in [connectingTitle, connectingDetail] {
-            label.textAlignment = .center
-            label.numberOfLines = 0
-        }
-        connectingSpinner.color = .white
-        let cancel = embeddedButton("Cancel", image: nil, action: #selector(cancelConnecting))
-        for item in [connectingIcon, connectingTitle, connectingDetail, connectingSpinner, cancel] { connectingContent.addArrangedSubview(item) }
-        connectingContent.translatesAutoresizingMaskIntoConstraints = false
-        connectingContent.axis = .vertical
-        connectingContent.alignment = .center
-        connectingContent.spacing = 8
-        connectingContent.setCustomSpacing(12, after: connectingIcon)
-        connectingContent.setCustomSpacing(16, after: connectingDetail)
-        connectingContent.setCustomSpacing(16, after: connectingSpinner)
-        pairingSurface.addSubview(connectingContent)
-        NSLayoutConstraint.activate([
-            connectingIcon.heightAnchor.constraint(equalToConstant: 36),
-            cancel.widthAnchor.constraint(greaterThanOrEqualToConstant: 120),
-            connectingContent.centerYAnchor.constraint(equalTo: view.safeAreaLayoutGuide.centerYAnchor),
-            connectingContent.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 24),
-            connectingContent.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -24)
-        ])
-    }
-
-    private func showConnecting(title: String, detail: String, icon: UIImage?) {
-        connectingTitle.text = title
-        connectingDetail.text = detail
-        connectingIcon.image = icon
-    }
-
-    /// Shows what is being connected in place of the pairing code, and the code again once nothing is.
+    /// A spinner replaces the icon of the button whose connection is being made or restored: Pair for the board, Scan for a brain.
     private func updateConnecting() {
         let ble = ESP32BLEManager.shared
-        var connecting = true
-        switch ble.connectionState {
-        case .reconnecting, .scanning, .connecting:
-            let again = ble.connectionState == .reconnecting || ble.remembersBoard
-            showConnecting(title: again ? "Reconnecting to Your Robot" : "Connecting to Your Robot",
-                           detail: ble.connectProblem ?? "Looking for its board over Bluetooth.", icon: Self.bluetoothIcon)
-        case .disconnected, .connected:
-            if let peer = transport.connectingPeer {
-                showConnecting(title: "\(transport.isLastBrain(peer.id) ? "Reconnecting" : "Connecting") to \(peer.name)",
-                               detail: transport.waitReason ?? "Make sure TinyBot is open on it.",
-                               icon: UIImage(systemName: "antenna.radiowaves.left.and.right"))
-            } else if transport.isPreparingReconnect {
-                showConnecting(title: "Reconnecting to Your Robot", detail: "Make sure TinyBot is open on it.",
-                               icon: UIImage(systemName: "antenna.radiowaves.left.and.right"))
-            } else {
-                connecting = false
-            }
-        }
-        guard connecting != showsConnecting else { return }
-        showsConnecting = connecting
-        if connecting { stopPairing() }
-        updateEmbeddedMode()
-        if !connecting, pairingActive { showQR() }
+        let board = ble.connectionState != .disconnected && ble.connectionState != .connected
+        let brain = !board && (transport.connectingPeer != nil || transport.isPreparingReconnect)
+        showSpinners(scan: brain, pair: board)
+        scanButton.accessibilityValue = brain ? ["Connecting to \(transport.connectingPeer?.name ?? "your robot").", transport.waitReason].compactMap { $0 }.joined(separator: " ") : nil
+        boardButton.accessibilityValue = board ? ble.connectionState.displayText : nil
+        boardButton.accessibilityHint = board ? "Stops looking for the board" : nil
     }
 
-    @objc private func cancelConnecting() {
-        guard ESP32BLEManager.shared.connectionState != .disconnected else {
-            transport.disconnect(byUser: true)
-            return
+    private func showSpinners(scan: Bool, pair: Bool) {
+        for (button, spins) in [(scanButton, scan), (boardButton, pair)] where button.configuration?.showsActivityIndicator != spins {
+            button.configuration?.showsActivityIndicator = spins
         }
-        ESP32BLEManager.shared.disconnect()
-        // The board may be on another paired device by now.
-        transport.resumeAutomaticConnection()
     }
 
     private func addCodeSpinner() {
@@ -482,10 +425,8 @@ final class RemotePairingViewController: UITableViewController, AVCaptureMetadat
         guard embedded else { return }
         cameraSurface.isHidden = !scanning
         scannerControls.isHidden = !scanning
-        invitationContent.isHidden = scanning || showsConnecting
+        invitationContent.isHidden = scanning
         pairingActions.isHidden = scanning
-        connectingContent.isHidden = scanning || !showsConnecting
-        if connectingContent.isHidden { connectingSpinner.stopAnimating() } else { connectingSpinner.startAnimating() }
     }
 
     @objc private func foregrounded() {
@@ -529,7 +470,7 @@ final class RemotePairingViewController: UITableViewController, AVCaptureMetadat
     }
 
     @objc private func showQR() {
-        guard !transport.isConnected, !embedded || (pairingActive && !showsConnecting) else { return }
+        guard !transport.isConnected, !embedded || pairingActive else { return }
         stopScanning()
         timer?.invalidate()
         timer = nil
@@ -679,20 +620,19 @@ final class RemotePairingViewController: UITableViewController, AVCaptureMetadat
         }
     }
 
-    /// Shows a long reconnecting message, for a layout check and a screenshot.
-    func checkEmbeddedConnecting() {
-        showsConnecting = true
-        showConnecting(title: "Reconnecting to Sammy's iPhone 17 Pro", detail: "Make sure TinyBot is open on it.", icon: Self.bluetoothIcon)
-        updateEmbeddedMode()
+    /// Shows both spinners, for a layout check and a screenshot.
+    func checkEmbeddedSpinners() {
         view.layoutIfNeeded()
-        precondition(invitationContent.isHidden && !connectingContent.isHidden)
-        precondition(connectingContent.frame.minY >= view.safeAreaInsets.top && connectingContent.frame.maxY <= view.bounds.height - 8, "The reconnecting message fits")
+        let before = pairingActions.arrangedSubviews.map(\.frame)
+        showSpinners(scan: true, pair: true)
+        view.layoutIfNeeded()
+        precondition(pairingActions.arrangedSubviews.map(\.frame) == before, "Spinners don't move the buttons")
+        precondition(!invitationContent.isHidden && imageView.image != nil, "The pairing code stays")
     }
 
-    func endEmbeddedConnecting() {
-        showsConnecting = false
-        updateEmbeddedMode()
-    }
+    func endEmbeddedSpinners() { showSpinners(scan: false, pair: false) }
+
+    var showsCodeOrSpinner: Bool { pairingActive && (imageView.image != nil || codeSpinner.isAnimating) }
 
     func checkEmbeddedScanner() {
         scanning = true
@@ -802,7 +742,8 @@ final class RemotePairingViewController: UITableViewController, AVCaptureMetadat
         operation?.cancel()
         transport.cancelPairing()
         imageView.image = nil
-        codeSpinner.stopAnimating()
+        // An empty code box always has a spinner.
+        if embedded { codeSpinner.startAnimating() } else { codeSpinner.stopAnimating() }
     }
 
     @objc private func close() {
