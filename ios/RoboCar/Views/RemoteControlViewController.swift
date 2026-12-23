@@ -1203,7 +1203,11 @@ final class RemoteControlViewController: PanelViewController, DeviceModeScreen {
                 precondition(button.bounds.width >= button.intrinsicContentSize.width, "The toolbar titles fit")
             }
             let originalBounds = view.bounds
-            for size in [CGSize(width: 390, height: 844), CGSize(width: 1024, height: 700), CGSize(width: 600, height: 400)] {
+            for size in [CGSize(width: 390, height: 844), CGSize(width: 1024, height: 700), CGSize(width: 600, height: 400), CGSize(width: 458, height: 667)] {
+                // The last is iPhone Duo's outer screen, with the clock down its trailing edge.
+                additionalSafeAreaInsets = .zero
+                view.layoutIfNeeded()
+                if size.width == 458 { additionalSafeAreaInsets = UIEdgeInsets(top: -view.safeAreaInsets.top, left: 0, bottom: 0, right: 83) }
                 view.bounds = CGRect(origin: .zero, size: size)
                 updateContentLayoutIfNeeded(force: true)
                 view.setNeedsLayout()
@@ -1249,6 +1253,9 @@ final class RemoteControlViewController: PanelViewController, DeviceModeScreen {
                 precondition(!videoPairingBackground.isHidden && videoPairingBackground.frame == cameraVideoView.frame)
                 videoPairingController.checkEmbeddedLayout()
                 try capture("controller-disconnected-\(Int(size.width))x\(Int(size.height))", root: view)
+                videoPairingController.checkEmbeddedConnecting()
+                try capture("controller-connecting-\(Int(size.width))x\(Int(size.height))", root: view)
+                videoPairingController.endEmbeddedConnecting()
                 videoPairingController.checkEmbeddedScanner()
                 try capture("controller-scanner-\(Int(size.width))x\(Int(size.height))", root: view)
                 videoPairingController.prepareEmbeddedChecks()
@@ -1256,6 +1263,7 @@ final class RemoteControlViewController: PanelViewController, DeviceModeScreen {
                 precondition(videoEmptyState.isHidden && !cameraVideoView.isHidden)
                 precondition(videoPairingBackground.isHidden)
             }
+            additionalSafeAreaInsets = .zero
             view.bounds = originalBounds
             updateContentLayoutIfNeeded(force: true)
             updateRouteControls(connected: false)

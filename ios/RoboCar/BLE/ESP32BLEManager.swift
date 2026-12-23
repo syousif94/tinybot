@@ -363,9 +363,9 @@ class ESP32BLEManager: NSObject {
         connectionState = .disconnected
     }
 
-    /// Looks for the board the user last connected, if any. Never starts a first connection.
+    /// Looks for the user's board if that was the last thing connected. Never starts a first connection.
     func autoConnect() {
-        guard connectionState == .disconnected, remembersBoard else { return }
+        guard connectionState == .disconnected, LastConnection.waitsForBoard else { return }
         beginReconnect()
     }
 
@@ -984,6 +984,7 @@ extension ESP32BLEManager: CBPeripheralDelegate {
         connectProblem = nil
         remembersBoard = true
         boardID = peripheral.identifier
+        LastConnection.current = .board
         connectionState = .connected
     }
     

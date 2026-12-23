@@ -33,7 +33,7 @@ There is no mode to choose. A device is a controller unless the robot's ESP32 bo
 
 - Disconnecting the board in Settings returns the device to controller at once and forgets the board.
 - If the link drops instead, the device stays the brain, with its map, for 15 seconds while Bluetooth reconnects. After that it becomes a controller, and turns back into the brain when the board returns. The map starts again in that case.
-- The board is also reconnected when the app opens, until it is disconnected in Settings. Connecting to another robot as a controller stops the wait until the app is next opened.
+- When the app opens, it reconnects to whatever it was last connected to: the board over Bluetooth, or the brain it was controlling (`RoboCar/Remote/LastConnection.swift`). The top of the controller says which, and **Cancel** there stops it and shows the pairing code. A board disconnected by the user is not reconnected.
 - Any paired device can hold the board, so pairing does not depend on which one was the brain at the time. A controller that reaches a paired device without a board keeps waiting for it, and connects when the board does. Update both devices together: older versions only connect to a device that was the brain when it was paired.
 
 Debug builds accept `--mode-checks`, which walks through these changes with a simulated board, checks the waiting controller over a real connection, and writes screenshots to the app's temporary `ModeChecks` directory.

@@ -90,6 +90,22 @@ final class RemotePairingViewController: UITableViewController, AVCaptureMetadat
         rune.lineJoinStyle = .round
         rune.stroke()
     }.withRenderingMode(.alwaysTemplate)
+    private let inviteStack = UIStackView()
+    /// The title and buttons, beside the code where the pane is too short to stack them.
+    private let sideColumn = UIStackView()
+    private let inviteTitle = UILabel()
+    private let codeFrame = UIView()
+    private let alternativeLabel = UILabel()
+    private var stackedConstraints: [NSLayoutConstraint] = []
+    private var sideBySide: Bool?
+    private static let columnWidth: CGFloat = 130
+    /// Takes the pane while the last board or brain is being reconnected, or a new one connected.
+    private let connectingContent = UIStackView()
+    private let connectingIcon = UIImageView()
+    private let connectingTitle = UILabel()
+    private let connectingDetail = UILabel()
+    private let connectingSpinner = UIActivityIndicatorView(style: .medium)
+    private var showsConnecting = false
     private let cameraStatusLabel = UILabel()
     private let invitationSubtitle = UILabel()
     private var codeWidth: NSLayoutConstraint?
@@ -182,9 +198,13 @@ final class RemotePairingViewController: UITableViewController, AVCaptureMetadat
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         if embedded {
-            let compact = view.bounds.height - view.safeAreaInsets.top - view.safeAreaInsets.bottom < 340
-            invitationSubtitle.isHidden = view.bounds.height - view.safeAreaInsets.top - view.safeAreaInsets.bottom < 400
-            codeWidth?.constant = compact ? 160 : 216
+            let height = view.bounds.height - view.safeAreaInsets.top - view.safeAreaInsets.bottom
+            let width = view.bounds.width - view.safeAreaInsets.left - view.safeAreaInsets.right - 48
+            let beside = height < 380 && width >= 160 + 20 + Self.columnWidth
+            arrangeInvitation(sideBySide: beside)
+            invitationSubtitle.isHidden = height < 440
+            let room = beside ? min(height - 32, width - 20 - Self.columnWidth) : height - 160
+            codeWidth?.constant = min(216, max(160, room))
         }
         preview?.frame = embedded ? cameraSurface.bounds : imageView.bounds
     }
@@ -198,7 +218,8 @@ final class RemotePairingViewController: UITableViewController, AVCaptureMetadat
         guard embedded, pairingActive != active else { return }
         pairingActive = active
         if active {
-            showQR()
+            updateConnecting()
+            if !showsConnecting { showQR() }
         } else {
             stopPairing()
         }
@@ -218,11 +239,10 @@ final class RemotePairingViewController: UITableViewController, AVCaptureMetadat
         invitationContent.contentInset.bottom = 12
         pairingSurface.addSubview(invitationContent)
 
-        let title = UILabel()
+        let title = inviteTitle
         title.text = "Connect Your Robot"
         title.font = .systemFont(ofSize: 24, weight: .semibold)
         title.textColor = .white
-        title.textAlignment = .center
         title.numberOfLines = 0
         let subtitle = invitationSubtitle
         subtitle.text = "Scan this code from the device on your robot, or connect to the robot's board over Bluetooth."
@@ -237,7 +257,6 @@ final class RemotePairingViewController: UITableViewController, AVCaptureMetadat
         imageView.layer.minificationFilter = .nearest
         imageView.accessibilityLabel = "Controller pairing QR code"
         imageView.isAccessibilityElement = true
-        let codeFrame = UIView()
         codeFrame.backgroundColor = .white
         codeFrame.layer.cornerRadius = 8
         codeFrame.addSubview(imageView)
@@ -248,7 +267,6 @@ final class RemotePairingViewController: UITableViewController, AVCaptureMetadat
         statusLabel.textAlignment = .center
         statusLabel.numberOfLines = 0
         statusLabel.isHidden = true
-        let alternativeLabel = UILabel()
         alternativeLabel.text = "or"
         alternativeLabel.font = .systemFont(ofSize: 14)
         alternativeLabel.textColor = UIColor.white.withAlphaComponent(0.6)
@@ -259,13 +277,13 @@ final class RemotePairingViewController: UITableViewController, AVCaptureMetadat
         pairingActions.addArrangedSubview(boardButton)
         pairingActions.spacing = 10
         NotificationCenter.default.addObserver(self, selector: #selector(boardChanged), name: .esp32ConnectionChanged, object: nil)
-        let content = UIStackView(arrangedSubviews: [title, subtitle, codeFrame, alternativeLabel, pairingActions, statusLabel])
+        let content = inviteStack
         content.translatesAutoresizingMaskIntoConstraints = false
-        content.axis = .vertical
         content.alignment = .center
-        content.spacing = 8
-        content.setCustomSpacing(20, after: subtitle)
         invitationContent.addSubview(content)
+        sideColumn.axis = .vertical
+        sideColumn.spacing = 10
+        setupConnectingUI()
 
         cameraStatusLabel.text = "Scan the robot's pairing code"
         cameraStatusLabel.font = .systemFont(ofSize: 15, weight: .medium)
@@ -303,36 +321,135 @@ final class RemotePairingViewController: UITableViewController, AVCaptureMetadat
             content.widthAnchor.constraint(equalTo: invitationContent.frameLayoutGuide.widthAnchor),
             content.topAnchor.constraint(greaterThanOrEqualTo: invitationContent.contentLayoutGuide.topAnchor, constant: 4),
             content.bottomAnchor.constraint(lessThanOrEqualTo: invitationContent.contentLayoutGuide.bottomAnchor, constant: -4),
-            title.widthAnchor.constraint(equalTo: content.widthAnchor),
-            subtitle.widthAnchor.constraint(equalTo: content.widthAnchor),
-            statusLabel.widthAnchor.constraint(equalTo: content.widthAnchor),
             codeWidth,
             codeFrame.heightAnchor.constraint(equalTo: codeFrame.widthAnchor),
             imageView.topAnchor.constraint(equalTo: codeFrame.topAnchor, constant: 4),
             imageView.bottomAnchor.constraint(equalTo: codeFrame.bottomAnchor, constant: -4),
             imageView.leadingAnchor.constraint(equalTo: codeFrame.leadingAnchor, constant: 4),
             imageView.trailingAnchor.constraint(equalTo: codeFrame.trailingAnchor, constant: -4),
-            pairingActions.widthAnchor.constraint(lessThanOrEqualTo: invitationContent.widthAnchor),
             scannerControls.centerXAnchor.constraint(equalTo: invitationContent.centerXAnchor),
             scannerControls.widthAnchor.constraint(equalTo: invitationContent.widthAnchor),
             scannerControls.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -16)
         ])
+        arrangeInvitation(sideBySide: false)
         updateEmbeddedMode()
     }
 
+    private func arrangeInvitation(sideBySide beside: Bool) {
+        guard sideBySide != beside else { return }
+        sideBySide = beside
+        NSLayoutConstraint.deactivate(stackedConstraints)
+        for item in [inviteTitle, invitationSubtitle, codeFrame, alternativeLabel, pairingActions, statusLabel, sideColumn] { item.removeFromSuperview() }
+        inviteTitle.textAlignment = beside ? .natural : .center
+        statusLabel.textAlignment = beside ? .natural : .center
+        pairingActions.axis = beside ? .vertical : .horizontal
+        inviteStack.axis = beside ? .horizontal : .vertical
+        inviteStack.spacing = beside ? 20 : 8
+        if beside {
+            for item in [inviteTitle, pairingActions, statusLabel] { sideColumn.addArrangedSubview(item) }
+            sideColumn.setCustomSpacing(16, after: inviteTitle)
+            for item in [codeFrame, sideColumn] { inviteStack.addArrangedSubview(item) }
+            stackedConstraints = []
+        } else {
+            for item in [inviteTitle, invitationSubtitle, codeFrame, alternativeLabel, pairingActions, statusLabel] { inviteStack.addArrangedSubview(item) }
+            inviteStack.setCustomSpacing(20, after: invitationSubtitle)
+            stackedConstraints = [inviteTitle, invitationSubtitle, statusLabel].map { $0.widthAnchor.constraint(equalTo: inviteStack.widthAnchor) }
+                + [pairingActions.widthAnchor.constraint(lessThanOrEqualTo: inviteStack.widthAnchor)]
+        }
+        NSLayoutConstraint.activate(stackedConstraints)
+    }
+
     @objc private func connectBoard() {
-        ESP32BLEManager.shared.toggleConnection()
+        ESP32BLEManager.shared.startScanning()
     }
 
     @objc private func boardChanged() {
-        let ble = ESP32BLEManager.shared
-        let idle = ble.connectionState == .disconnected
-        boardButton.configuration?.title = idle ? "Pair" : ble.connectionState.displayText
-        boardButton.accessibilityLabel = idle ? "Pair over Bluetooth" : ble.connectionState.displayText
-        boardButton.configuration?.showsActivityIndicator = !idle && ble.connectionState != .connected
-        boardButton.accessibilityHint = idle ? nil : "Cancels connecting to the board"
-        statusLabel.text = idle ? ble.connectProblem : nil
+        updateConnecting()
+        updateProblem()
+    }
+
+    /// Under the buttons: why the code or the board isn't working.
+    private func updateProblem(code: String? = nil) {
+        statusLabel.text = code ?? ESP32BLEManager.shared.connectProblem
         statusLabel.isHidden = statusLabel.text == nil
+    }
+
+    // MARK: - Connecting
+
+    private func setupConnectingUI() {
+        connectingIcon.tintColor = .white
+        connectingIcon.contentMode = .scaleAspectFit
+        connectingIcon.preferredSymbolConfiguration = UIImage.SymbolConfiguration(pointSize: 30, weight: .medium)
+        connectingTitle.font = .systemFont(ofSize: 24, weight: .semibold)
+        connectingTitle.textColor = .white
+        connectingDetail.font = .systemFont(ofSize: 15)
+        connectingDetail.textColor = UIColor.white.withAlphaComponent(0.65)
+        for label in [connectingTitle, connectingDetail] {
+            label.textAlignment = .center
+            label.numberOfLines = 0
+        }
+        connectingSpinner.color = .white
+        let cancel = embeddedButton("Cancel", image: nil, action: #selector(cancelConnecting))
+        for item in [connectingIcon, connectingTitle, connectingDetail, connectingSpinner, cancel] { connectingContent.addArrangedSubview(item) }
+        connectingContent.translatesAutoresizingMaskIntoConstraints = false
+        connectingContent.axis = .vertical
+        connectingContent.alignment = .center
+        connectingContent.spacing = 8
+        connectingContent.setCustomSpacing(12, after: connectingIcon)
+        connectingContent.setCustomSpacing(16, after: connectingDetail)
+        connectingContent.setCustomSpacing(16, after: connectingSpinner)
+        pairingSurface.addSubview(connectingContent)
+        NSLayoutConstraint.activate([
+            connectingIcon.heightAnchor.constraint(equalToConstant: 36),
+            cancel.widthAnchor.constraint(greaterThanOrEqualToConstant: 120),
+            connectingContent.centerYAnchor.constraint(equalTo: view.safeAreaLayoutGuide.centerYAnchor),
+            connectingContent.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 24),
+            connectingContent.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -24)
+        ])
+    }
+
+    private func showConnecting(title: String, detail: String, icon: UIImage?) {
+        connectingTitle.text = title
+        connectingDetail.text = detail
+        connectingIcon.image = icon
+    }
+
+    /// Shows what is being connected in place of the pairing code, and the code again once nothing is.
+    private func updateConnecting() {
+        let ble = ESP32BLEManager.shared
+        var connecting = true
+        switch ble.connectionState {
+        case .reconnecting, .scanning, .connecting:
+            let again = ble.connectionState == .reconnecting || ble.remembersBoard
+            showConnecting(title: again ? "Reconnecting to Your Robot" : "Connecting to Your Robot",
+                           detail: ble.connectProblem ?? "Looking for its board over Bluetooth.", icon: Self.bluetoothIcon)
+        case .disconnected, .connected:
+            if let peer = transport.connectingPeer {
+                showConnecting(title: "\(transport.isLastBrain(peer.id) ? "Reconnecting" : "Connecting") to \(peer.name)",
+                               detail: transport.waitReason ?? "Make sure TinyBot is open on it.",
+                               icon: UIImage(systemName: "antenna.radiowaves.left.and.right"))
+            } else if transport.isPreparingReconnect {
+                showConnecting(title: "Reconnecting to Your Robot", detail: "Make sure TinyBot is open on it.",
+                               icon: UIImage(systemName: "antenna.radiowaves.left.and.right"))
+            } else {
+                connecting = false
+            }
+        }
+        guard connecting != showsConnecting else { return }
+        showsConnecting = connecting
+        if connecting { stopPairing() }
+        updateEmbeddedMode()
+        if !connecting, pairingActive { showQR() }
+    }
+
+    @objc private func cancelConnecting() {
+        guard ESP32BLEManager.shared.connectionState != .disconnected else {
+            transport.disconnect(byUser: true)
+            return
+        }
+        ESP32BLEManager.shared.disconnect()
+        // The board may be on another paired device by now.
+        transport.resumeAutomaticConnection()
     }
 
     private func addCodeSpinner() {
@@ -365,8 +482,10 @@ final class RemotePairingViewController: UITableViewController, AVCaptureMetadat
         guard embedded else { return }
         cameraSurface.isHidden = !scanning
         scannerControls.isHidden = !scanning
-        invitationContent.isHidden = scanning
+        invitationContent.isHidden = scanning || showsConnecting
         pairingActions.isHidden = scanning
+        connectingContent.isHidden = scanning || !showsConnecting
+        if connectingContent.isHidden { connectingSpinner.stopAnimating() } else { connectingSpinner.startAnimating() }
     }
 
     @objc private func foregrounded() {
@@ -380,23 +499,45 @@ final class RemotePairingViewController: UITableViewController, AVCaptureMetadat
             setPairingActive(false)
             return
         }
-        if timer != nil, transport.invitation == nil {
-            timer?.invalidate()
-            timer = nil
+        if embedded { updateConnecting() }
+        if timer != nil, imageView.image != nil, transport.invitation == nil {
             imageView.image = nil
+            if embedded {
+                // The code was used. Pairing normally follows; if it doesn't, offer a new one.
+                codeSpinner.startAnimating()
+                renewCode(after: 20)
+            } else {
+                timer?.invalidate()
+                timer = nil
+            }
         }
         if !embedded { statusLabel.text = transport.status }
         if !embedded { tableView.reloadData() }
     }
 
+    /// Shows a new code later, if one is still wanted then.
+    private func renewCode(after seconds: TimeInterval) {
+        timer?.invalidate()
+        timer = Timer.scheduledTimer(withTimeInterval: seconds, repeats: false) { [weak self] _ in
+            guard let self else { return }
+            self.timer = nil
+            guard !self.transport.isConnected, !self.scanning, !self.processing, self.view.window != nil,
+                  UIApplication.shared.applicationState == .active,
+                  !self.embedded || self.pairingActive else { return }
+            self.showQR()
+        }
+    }
+
     @objc private func showQR() {
-        guard !transport.isConnected, !embedded || pairingActive else { return }
+        guard !transport.isConnected, !embedded || (pairingActive && !showsConnecting) else { return }
         stopScanning()
         timer?.invalidate()
         timer = nil
         imageView.image = nil
-        statusLabel.text = "Preparing pairing code..."
-        statusLabel.isHidden = embedded
+        if !embedded {
+            statusLabel.text = "Preparing pairing code..."
+            statusLabel.isHidden = false
+        }
         codeSpinner.startAnimating()
         operation?.cancel()
         operation = Task {
@@ -404,20 +545,16 @@ final class RemotePairingViewController: UITableViewController, AVCaptureMetadat
                 let text = try await transport.showInvitation()
                 guard !Task.isCancelled, !transport.isConnected, !embedded || pairingActive else { return }
                 renderInvitation(text)
-                statusLabel.text = nil
-                timer?.invalidate()
-                timer = Timer.scheduledTimer(withTimeInterval: 120, repeats: false) { [weak self] _ in
-                    guard let self else { return }
-                    self.timer = nil
-                    guard self.transport.invitation != nil, !self.transport.isConnected,
-                          !self.scanning, !self.processing, self.view.window != nil,
-                          UIApplication.shared.applicationState == .active,
-                          !self.embedded || self.pairingActive else { return }
-                    self.showQR()
-                }
+                if embedded { updateProblem() } else { statusLabel.text = nil }
+                renewCode(after: 120)
             } catch {
                 guard !Task.isCancelled else { return }
-                showError(error)
+                guard embedded else { showError(error); return }
+                // Keep trying rather than leaving an empty code.
+                if case RemotePairingError.cancelled = error {} else {
+                    updateProblem(code: "Couldn't make a code. Check the internet connection.")
+                }
+                renewCode(after: 3)
             }
         }
     }
@@ -450,6 +587,7 @@ final class RemotePairingViewController: UITableViewController, AVCaptureMetadat
             guard authorized else {
                 stopScanning()
                 showCameraAccessDenied()
+                if embedded { showQR() }
                 return
             }
             statusLabel.text = "Scanning"
@@ -535,7 +673,25 @@ final class RemotePairingViewController: UITableViewController, AVCaptureMetadat
         precondition(imageView.frame.minX == 4 && imageView.frame.minY == 4)
         let visibleCode = imageView.convert(imageView.bounds, to: invitationContent)
         precondition(invitationContent.bounds.contains(visibleCode))
-        precondition(actionsFrame.minY > visibleCode.maxY)
+        precondition(sideBySide == true ? actionsFrame.minX > visibleCode.maxX : actionsFrame.minY > visibleCode.maxY)
+        for case let button as UIButton in pairingActions.arrangedSubviews {
+            precondition(button.bounds.height < 50, "The button titles fit on one line")
+        }
+    }
+
+    /// Shows a long reconnecting message, for a layout check and a screenshot.
+    func checkEmbeddedConnecting() {
+        showsConnecting = true
+        showConnecting(title: "Reconnecting to Sammy's iPhone 17 Pro", detail: "Make sure TinyBot is open on it.", icon: Self.bluetoothIcon)
+        updateEmbeddedMode()
+        view.layoutIfNeeded()
+        precondition(invitationContent.isHidden && !connectingContent.isHidden)
+        precondition(connectingContent.frame.minY >= view.safeAreaInsets.top && connectingContent.frame.maxY <= view.bounds.height - 8, "The reconnecting message fits")
+    }
+
+    func endEmbeddedConnecting() {
+        showsConnecting = false
+        updateEmbeddedMode()
     }
 
     func checkEmbeddedScanner() {
@@ -657,6 +813,12 @@ final class RemotePairingViewController: UITableViewController, AVCaptureMetadat
     private func showError(_ error: Error) {
         codeSpinner.stopAnimating()
         guard view.window != nil else { return }
+        if embedded {
+            updateProblem(code: error.localizedDescription)
+            codeSpinner.startAnimating()
+            renewCode(after: 6)
+            return
+        }
         statusLabel.isHidden = false
         statusLabel.text = error.localizedDescription
     }

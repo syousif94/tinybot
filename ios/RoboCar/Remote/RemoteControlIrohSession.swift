@@ -65,6 +65,23 @@ final class RemoteControlIrohSession {
     var isConnected: Bool { connectedPeer != nil }
     private var isReconnecting: Bool { retryAllowed && reconnectPeerID != nil }
 
+    /// Why the brain being connected to hasn't answered, when it said so.
+    private(set) var waitReason: String?
+    /// Whether the current attempt was started by finding a paired device nearby, not by the user.
+    private var dialIsAutomatic = false
+    /// The brain being connected to, if it was the last one or the user chose it. Others are tried quietly.
+    var connectingPeer: RemotePeer? {
+        guard role == .controller, isReconnecting, !isConnected, let id = reconnectPeerID,
+              !dialIsAutomatic || isLastBrain(id) else { return nil }
+        return store?.peer(id)
+    }
+    /// Starting up, before the last brain can be looked for.
+    var isPreparingReconnect: Bool {
+        role == .controller && endpoint == nil && starting != nil && !autoConnectSuppressed && LastConnection.current == .brain
+    }
+
+    func isLastBrain(_ id: String) -> Bool { LastConnection.current != .board && store?.selectedHostID == id }
+
     func start(role: RemotePeerRole) {
         if self.role != role { stop() }
         self.role = role
@@ -281,17 +298,18 @@ final class RemoteControlIrohSession {
         publish("Pairing removed")
     }
 
-    /// Connects to the selected host when it is reachable, otherwise to any paired robot seen on the LAN.
+    /// Connects to the last brain, or to any paired robot seen on the LAN. Does nothing while the last connection was a board that may come back.
     func resumeAutomaticConnection() {
-        guard role == .controller, !autoConnectSuppressed, !isConnected, let store else { return }
+        guard role == .controller, !autoConnectSuppressed, !isConnected, !LastConnection.waitsForBoard, let store else { return }
         // Waiting for a device without a board gives way to one that may have it.
         if isReconnecting, !boardless.contains(reconnectPeerID ?? "") { return }
         let found = Set(localDiscovery.discoveredIDs)
         let candidates = store.peers.filter { !revoked.contains($0.id) && !boardless.contains($0.id) }.map(\.id)
-        guard let id = Self.automaticTarget(selected: store.selectedHostID, candidates: candidates, found: found) else { return }
+        let last = LastConnection.current == .board ? nil : store.selectedHostID
+        guard let id = Self.automaticTarget(selected: last, candidates: candidates, found: found) else { return }
         if isReconnecting, !found.contains(id) { return }
         Self.logger.info("Automatically connecting to paired host (\(found.contains(id) ? "on LAN" : "last selected", privacy: .public))")
-        connectToPeer(id)
+        connectToPeer(id, automatic: true)
     }
 
     static func automaticTarget(selected: String?, candidates: [String], found: Set<String>) -> String? {
@@ -300,10 +318,16 @@ final class RemoteControlIrohSession {
             ?? candidates.first(where: found.contains) ?? selected
     }
 
-    func connectToPeer(_ id: String) {
-        guard !(retryAllowed && reconnectPeerID == id) else { return }
+    func connectToPeer(_ id: String, automatic: Bool = false) {
+        if !automatic, self === Self.shared { ESP32BLEManager.shared.cancelReconnect() }
+        guard !(retryAllowed && reconnectPeerID == id) else {
+            if !automatic, dialIsAutomatic { dialIsAutomatic = false; notify() }
+            return
+        }
         disconnect()
         autoConnectSuppressed = false
+        waitReason = nil
+        dialIsAutomatic = automatic
         retryAllowed = true
         reconnectPeerID = id
         let attempt = connectionAttempt
@@ -384,6 +408,7 @@ final class RemoteControlIrohSession {
                     case .noBoard:
                         guard !Task.isCancelled, self.retryAllowed else { return }
                         self.boardless.insert(id)
+                        self.waitReason = "It has no robot connected right now."
                         self.publish("Waiting for \(self.store?.peer(id)?.name ?? "the robot") to connect its board")
                         self.resumeAutomaticConnection()
                         guard !Task.isCancelled else { return }
@@ -392,8 +417,11 @@ final class RemoteControlIrohSession {
                     default:
                         guard !Task.isCancelled, self.retryAllowed else { return }
                         Self.logger.info("Reconnect attempt failed: \(error.localizedDescription, privacy: .public)")
-                        if case .busy = error { self.publish("Robot busy. Reconnecting...") }
-                        else { self.publish("Robot unavailable. Reconnecting...") }
+                        self.waitReason = nil
+                        if case .busy = error {
+                            self.waitReason = "Another controller is using it."
+                            self.publish("Robot busy. Reconnecting...")
+                        } else { self.publish("Robot unavailable. Reconnecting...") }
                         try? await Task.sleep(nanoseconds: delay * 1_000_000_000)
                         delay = min(delay * 2, 15)
                     }
@@ -401,6 +429,7 @@ final class RemoteControlIrohSession {
                     Self.logger.info("Reconnect attempt failed: \(error.localizedDescription, privacy: .public)")
                     guard !Task.isCancelled, attempt == self.connectionAttempt, self.retryAllowed else { return }
                     self.localDialInFlight = false
+                    self.waitReason = nil
                     self.publish("Robot unavailable. Reconnecting...")
                     try? await Task.sleep(nanoseconds: delay * 1_000_000_000)
                     delay = min(delay * 2, 15)
@@ -421,7 +450,7 @@ final class RemoteControlIrohSession {
               !isConnected, pending.isEmpty, !localDialInFlight else { return }
         Self.logger.info("Paired host discovered on LAN; restarting pending reconnect immediately")
         retryAllowed = false
-        connectToPeer(id)
+        connectToPeer(id, automatic: dialIsAutomatic)
     }
 
     func disconnect(reason: String = "Disconnected", byUser: Bool = false) {
@@ -576,6 +605,7 @@ final class RemoteControlIrohSession {
         sessionID = UUID()
         connection = active
         connectedPeer = peer
+        if role == .controller { LastConnection.current = .brain }
         let link = RemoteIrohLink(connection: active, stream: stream, isRobot: role == .robot, events: .init(
             ready: { [weak self] in
                 guard let self, self.connection === active else { return }
@@ -628,7 +658,7 @@ final class RemoteControlIrohSession {
         Self.sessionLogger.info("Session lost (\(reason, privacy: .public), relay: \(relay), retry: \(canRetry))")
         disconnect(reason: reason)
         if canRetry, let peer, store?.peer(peer.id) != nil, !revoked.contains(peer.id) {
-            connectToPeer(peer.id)
+            connectToPeer(peer.id, automatic: true)
         }
     }
 
@@ -678,6 +708,12 @@ final class RemoteControlIrohSession {
                 SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service] as CFDictionary)
             }
         }
+        let last = LastConnection.current
+        defer { LastConnection.current = last }
+        precondition(LastConnection.waitsForBoard(last: .board, remembersBoard: true), "The board was last")
+        precondition(LastConnection.waitsForBoard(last: nil, remembersBoard: true), "Set up before the last connection was kept")
+        precondition(!LastConnection.waitsForBoard(last: .brain, remembersBoard: true), "A brain was last")
+        precondition(!LastConnection.waitsForBoard(last: .board, remembersBoard: false), "The user disconnected the board")
         let first = RemoteControlIrohSession(), second = RemoteControlIrohSession()
         first.store = try RemotePeerStore(service: services[0])
         second.store = try RemotePeerStore(service: services[1])
@@ -700,8 +736,10 @@ final class RemoteControlIrohSession {
         first.connectToPeer(robot.id)
         await wait("answer without a board") { first.boardless.contains(robot.id) }
         precondition(!first.isConnected && first.isReconnecting, "Keeps waiting for the board")
+        precondition(first.connectingPeer?.id == robot.id && first.waitReason != nil)
         second.start(role: .robot)
         await wait("connection to the brain") { first.isConnected && second.isConnected }
+        precondition(LastConnection.current == .brain && first.isLastBrain(robot.id) && first.connectingPeer == nil)
         precondition(first.store?.peer(robot.id)?.role == .robot && first.store?.selectedHostID == robot.id)
         second.start(role: .controller)
         await wait("return to waiting") { !first.isConnected && first.boardless.contains(robot.id) }
