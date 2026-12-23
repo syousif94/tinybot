@@ -110,10 +110,10 @@ final class MacUpdater {
             await adoptStaged()
             // An update that was ready but didn't go in at the last quit (a crash, a forced quit, no quit
             // notification) goes in now, before any work is open.
-            if staged != nil, failedLastTime == nil, Self.automatic { restartToUpdate() }
+            if staged != nil, failedLastTime == nil, Self.automatic { return restartToUpdate() }
             while true {
                 if Self.automatic { await check() }
-                if staged != nil, CommandLine.arguments.contains("-updateRestart") { restartToUpdate() }
+                if staged != nil, CommandLine.arguments.contains("-updateRestart") { return restartToUpdate() }
                 try? await Task.sleep(for: .seconds(6 * 3600))
             }
         }
@@ -168,9 +168,9 @@ final class MacUpdater {
         // A normal quit (NSApplication.shared.terminate(nil), reached by name).
         if let app = (NSClassFromString("NSApplication") as? NSObject.Type)?.value(forKey: "sharedApplication") as? NSObject {
             app.perform(NSSelectorFromString("terminate:"), with: nil)
-        } else {
-            exit(0)
         }
+        // macOS cancels a quit while an alert or sheet is open. The new version is already in place, so leave anyway.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { exit(0) }
     }
 
     /// The menu's Check for Updates: checks, then says what it found.
