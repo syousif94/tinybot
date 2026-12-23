@@ -66,6 +66,13 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         }
         #if targetEnvironment(macCatalyst)
         let arguments = ProcessInfo.processInfo.arguments
+        if arguments.contains("--update-page-checks"), let window {
+            Task {
+                do { try await MacUpdater.runPageChecks(in: window); exit(0) }
+                catch { print("FAIL: update page checks: \(error)"); exit(1) }
+            }
+            return
+        }
         if let index = arguments.firstIndex(of: "--mac-panel-checks"), arguments.indices.contains(index + 1), let scene = window?.windowScene {
             window?.rootViewController = UIViewController()
             Task {

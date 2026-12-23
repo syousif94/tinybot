@@ -321,8 +321,6 @@ struct SettingsRow {
     var swipe: (title: String, action: () -> Void)?
     /// An editable field shown across the row, kept by its owner so typing survives reloads.
     var field: UITextField?
-    /// A switch at the end of the row.
-    var toggle: (isOn: Bool, changed: (Bool) -> Void)?
 
     init(title: String, subtitle: String? = nil, detail: String? = nil, icon: String? = nil, color: UIColor = .systemGray,
          checked: Bool = false, tint: Bool = false, destructive: Bool = false, selectable: Bool = true, action: (() -> Void)? = nil) {
@@ -389,14 +387,6 @@ class SettingsListController: UITableViewController {
         let row = sections[indexPath.section].rows[indexPath.row]
         let cell = tableView.dequeueReusableCell(withIdentifier: "row", for: indexPath)
         cell.contentView.subviews.filter { $0 is UITextField }.forEach { $0.removeFromSuperview() }
-        cell.accessoryView = row.toggle.map { toggle in
-            let control = UISwitch(frame: .zero, primaryAction: UIAction { action in
-                if let control = action.sender as? UISwitch { toggle.changed(control.isOn) }
-            })
-            control.isOn = toggle.isOn
-            control.accessibilityLabel = row.title
-            return control
-        }
         if let field = row.field {
             var content = UIListContentConfiguration.cell()
             if let icon = row.icon {

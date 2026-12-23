@@ -1,5 +1,6 @@
 #if targetEnvironment(macCatalyst)
 import Foundation
+import Observation
 import os
 import Security
 import UIKit
@@ -20,6 +21,7 @@ extension Notification.Name {
 /// straight from the disk image says why it can't. Launch arguments for testing: `-updateFeed <url>`
 /// (another release list, whose zip may be anywhere), `-updateBuild <n>` (pretend to be build n) and
 /// `-updateRestart` (restart into the update as soon as it is ready).
+@Observable
 final class MacUpdater {
     static let shared = MacUpdater()
 
@@ -28,9 +30,9 @@ final class MacUpdater {
         case unavailable(String)
         case idle
         case checking
-        case downloading(String)
+        case downloading(MacReleases.Version)
         /// Downloaded and checked; goes in when the app quits.
-        case ready(String)
+        case ready(MacReleases.Version)
         case failed(String)
     }
 
@@ -44,8 +46,10 @@ final class MacUpdater {
     }
     private static let log = Logger(subsystem: "me.syousif.RoboCar", category: "MacUpdater")
     private(set) var lastChecked: Date?
-    let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
-    let build: String
+    /// How much of the download is in, 0 to 1.
+    private(set) var progress = 0.0
+    /// The running copy.
+    let version: MacReleases.Version
 
     private let bundleURL = Bundle.main.bundleURL
     private let bundleID = Bundle.main.bundleIdentifier ?? ""
@@ -70,7 +74,9 @@ final class MacUpdater {
             guard let i = args.firstIndex(of: name), i + 1 < args.count else { return nil }
             return args[i + 1]
         }
-        build = arg("-updateBuild") ?? Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? ""
+        let info = Bundle.main.infoDictionary
+        version = .init(number: info?["CFBundleShortVersionString"] as? String ?? "",
+                        build: arg("-updateBuild") ?? info?["CFBundleVersion"] as? String ?? "")
         let other = arg("-updateFeed").flatMap(URL.init(string:))
         feed = other ?? MacReleases.listURL
         feedOverridden = other != nil
@@ -83,7 +89,15 @@ final class MacUpdater {
         set { UserDefaults.standard.set(newValue, forKey: "autoUpdate") }
     }
 
-    var label: String { build.isEmpty ? version : "\(version) (\(build))" }
+    #if DEBUG
+    /// Shows a state without checking, for the page's screenshots.
+    func simulate(_ state: State, progress: Double = 0, lastChecked: Date? = nil) {
+        self.state = state
+        self.progress = progress
+        self.lastChecked = lastChecked
+    }
+    #endif
+
     var canCheck: Bool {
         switch state { case .unavailable, .checking, .downloading: false; default: true }
     }
@@ -133,26 +147,27 @@ final class MacUpdater {
             }
             let latest = try MacReleases.newest(in: data, anyHost: feedOverridden)
             lastChecked = Date()
-            guard let latest, MacReleases.isBuild(latest.build, newerThan: build) else {
+            guard let latest, MacReleases.isBuild(latest.version.build, newerThan: version.build) else {
                 if case .ready = was { state = was } else { state = .idle }
                 return
             }
-            if let staged, Self.buildOf(staged) == latest.build { state = .ready(latest.name); return }
-            state = .downloading(latest.name)
-            let (file, answer) = try await URLSession.shared.download(from: latest.zip)
+            if let staged, Self.buildOf(staged) == latest.version.build { state = .ready(latest.version); return }
+            progress = 0
+            state = .downloading(latest.version)
+            let (file, answer) = try await URLSession.shared.download(from: latest.zip, delegate: DownloadProgress { MacUpdater.shared.progress = $0 })
             if let status = (answer as? HTTPURLResponse)?.statusCode, status != 200 {
                 try? FileManager.default.removeItem(at: file)
                 throw Failure(message: "The update couldn't be downloaded (error \(status)).")
             }
             // Staging clears the folder, so an older update waiting there is gone from here on.
             staged = nil
-            let (team, bundleID, build) = (team ?? "", bundleID, build)
+            let (team, bundleID, build) = (team ?? "", bundleID, version.build)
             let app = try await Task.detached {
                 defer { try? FileManager.default.removeItem(at: file) }
-                return try Self.stage(zip: file, build: latest.build, current: build, team: team, bundleID: bundleID)
+                return try Self.stage(zip: file, build: latest.version.build, current: build, team: team, bundleID: bundleID)
             }.value
             staged = app
-            state = .ready(latest.name)
+            state = .ready(latest.version)
         } catch {
             // An update already waiting still goes in, so a later check that fails (offline) doesn't hide it.
             if staged != nil, case .ready = was { state = was } else { state = .failed(error.localizedDescription) }
@@ -178,8 +193,9 @@ final class MacUpdater {
         await check()
         let alert: UIAlertController
         switch state {
-        case .ready(let name):
-            alert = UIAlertController(title: "TinyBot \(name) is ready", message: "It will be installed when you quit TinyBot.", preferredStyle: .alert)
+        case .ready(let version):
+            let built = version.date.map { " from \($0.formatted(date: .abbreviated, time: .shortened))" } ?? ""
+            alert = UIAlertController(title: "An update is ready", message: "TinyBot \(version.number)\(built) will be installed when you quit.", preferredStyle: .alert)
             alert.addAction(UIAlertAction(title: "Later", style: .cancel))
             let restart = UIAlertAction(title: "Restart Now", style: .default) { _ in
                 MainActor.assumeIsolated { MacUpdater.shared.restartToUpdate() }
@@ -193,7 +209,7 @@ final class MacUpdater {
             alert = UIAlertController(title: "TinyBot is already checking", message: "Settings ▸ Software Update shows how far it is.", preferredStyle: .alert)
             alert.addAction(UIAlertAction(title: "OK", style: .cancel))
         case .idle:
-            alert = UIAlertController(title: "TinyBot is up to date", message: "You have \(label).", preferredStyle: .alert)
+            alert = UIAlertController(title: "TinyBot is up to date", message: "You have version \(version.name).", preferredStyle: .alert)
             alert.addAction(UIAlertAction(title: "OK", style: .cancel))
         }
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
@@ -232,7 +248,7 @@ final class MacUpdater {
     /// An update downloaded earlier that never went in (the app crashed, the Mac restarted) is used
     /// again after the same checks; anything else in the folder is left over and removed.
     private func adoptStaged() async {
-        let (team, bundleID, build) = (team ?? "", bundleID, build)
+        let (team, bundleID, build) = (team ?? "", bundleID, version.build)
         let found = await Task.detached { () -> URL? in
             let fm = FileManager.default
             for dir in (try? fm.contentsOfDirectory(at: Self.folder, includingPropertiesForKeys: nil)) ?? [] {
@@ -247,7 +263,7 @@ final class MacUpdater {
         guard let found, let info = NSDictionary(contentsOf: found.appendingPathComponent("Contents/Info.plist")) else { return }
         staged = found
         if case .failed = state { return }
-        state = .ready("\(info["CFBundleShortVersionString"] as? String ?? "") (\(info["CFBundleVersion"] as? String ?? ""))")
+        state = .ready(.init(number: info["CFBundleShortVersionString"] as? String ?? "", build: info["CFBundleVersion"] as? String ?? ""))
     }
 
     private func unavailableReason() -> String? {
@@ -351,56 +367,18 @@ final class MacUpdater {
     }
 }
 
-// MARK: - Settings
+/// Reports how much of a download is in, on the main actor.
+nonisolated private final class DownloadProgress: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    private let changed: @MainActor (Double) -> Void
+    private var observation: NSKeyValueObservation?
 
-extension MacUpdater {
-    /// The row that opens the Software Update page. The Settings screens reload it on `macUpdaterChanged`.
-    func settingsRow(open: @escaping (SettingsListController) -> Void) -> SettingsRow {
-        let (detail, color): (String?, UIColor) = switch state {
-        case .unavailable: ("Off", .systemGray)
-        case .idle: (nil, .systemGray)
-        case .checking: ("Checking…", .systemGray)
-        case .downloading: ("Downloading…", .systemBlue)
-        case .ready: ("Ready to Install", .systemGreen)
-        case .failed: ("Couldn't Update", .systemOrange)
-        }
-        return SettingsRow(title: "Software Update", detail: detail, icon: "arrow.triangle.2.circlepath", color: color) {
-            let page = SettingsListController(style: .insetGrouped) { MacUpdater.shared.sections() }
-            page.title = "Software Update"
-            page.navigationItem.largeTitleDisplayMode = .never
-            open(page)
-        }
-    }
+    init(changed: @escaping @MainActor (Double) -> Void) { self.changed = changed }
 
-    private func sections() -> [SettingsSection] {
-        let checked = lastChecked.map { "Last checked \($0.formatted(date: .abbreviated, time: .shortened))" }
-        let status = switch state {
-        case .unavailable: "Doesn't update itself"
-        case .idle: checked == nil ? "Not checked yet" : "Up to date"
-        case .checking: "Checking GitHub…"
-        case .downloading(let name): "Downloading \(name)…"
-        case .ready(let name): "\(name) is ready and goes in when you quit"
-        case .failed: "Couldn't update"
+    func urlSession(_ session: URLSession, didCreateTask task: URLSessionTask) {
+        observation = task.progress.observe(\.fractionCompleted) { [changed] progress, _ in
+            let fraction = progress.fractionCompleted
+            Task { @MainActor in changed(fraction) }
         }
-        var footer = checked
-        if case .unavailable(let why) = state { footer = why }
-        if case .failed(let why) = state { footer = why }
-        var rows = [SettingsRow(title: "TinyBot \(label)", subtitle: status, icon: "desktopcomputer", color: .systemBlue, selectable: false)]
-        if case .ready = state {
-            rows.append(SettingsRow(title: "Restart to Update", tint: true) { MacUpdater.shared.restartToUpdate() })
-        }
-        var check = SettingsRow(title: "Check for Updates", tint: true) { Task { await MacUpdater.shared.check() } }
-        if !canCheck { check.disabled = true; check.selectable = false }
-        rows.append(check)
-        var sections = [SettingsSection(rows: rows, footer: footer)]
-        if case .unavailable = state { return sections }
-        var automatic = SettingsRow(title: "Update Automatically", selectable: false)
-        automatic.toggle = (Self.automatic, { on in
-            Self.automatic = on
-            if on { Task { await MacUpdater.shared.check() } }
-        })
-        sections.append(SettingsSection(rows: [automatic], footer: "New versions come from TinyBot's releases on GitHub, are checked against its developer's signature and go in when you quit."))
-        return sections
     }
 }
 #endif

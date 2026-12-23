@@ -5,12 +5,27 @@ import Foundation
 nonisolated enum MacReleases {
     static let listURL = FirmwareReleases.listURL
 
-    struct Release: Equatable {
-        var version: String
+    struct Version: Equatable {
+        var number: String
         /// UTC time of the build, yyyyMMddHHmm.
         var build: String
+
+        var name: String { build.isEmpty ? number : "\(number) (\(build))" }
+
+        /// When it was built; nil for a development build's plain number.
+        var date: Date? {
+            guard build.count == 12, build.allSatisfy({ $0.isASCII && $0.isNumber }) else { return nil }
+            let format = DateFormatter()
+            format.locale = Locale(identifier: "en_US_POSIX")
+            format.timeZone = TimeZone(identifier: "UTC")
+            format.dateFormat = "yyyyMMddHHmm"
+            return format.date(from: build)
+        }
+    }
+
+    struct Release: Equatable {
+        var version: Version
         var zip: URL
-        var name: String { "\(version) (\(build))" }
     }
 
     /// The newest Mac release in GitHub's release list. Drafts, pre-releases and, unless `anyHost`, files from
@@ -20,12 +35,12 @@ nonisolated enum MacReleases {
         var newest: Release?
         for entry in list where entry["draft"] as? Bool != true && entry["prerelease"] as? Bool != true {
             guard let tag = entry["tag_name"] as? String, let (version, build) = parse(tag: tag),
-                  newest.map({ isBuild(build, newerThan: $0.build) }) ?? true else { continue }
+                  newest.map({ isBuild(build, newerThan: $0.version.build) }) ?? true else { continue }
             for asset in entry["assets"] as? [[String: Any]] ?? [] {
                 guard asset["name"] as? String == "TinyBot-\(version).zip",
                       let link = asset["browser_download_url"] as? String,
                       anyHost || link.hasPrefix(FirmwareReleases.downloadPrefix), let url = URL(string: link) else { continue }
-                newest = Release(version: version, build: build, zip: url)
+                newest = Release(version: Version(number: version, build: build), zip: url)
             }
         }
         return newest

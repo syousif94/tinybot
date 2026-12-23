@@ -46,7 +46,7 @@ The robot is tall for its wheelbase, so a sudden change in forward power tips it
 
 The Mac app updates itself from this repository's GitHub releases (`RoboCar/Updates/MacUpdater.swift`). At launch and every six hours it looks for the newest release tagged `mac-v<version>-<build>` with `TinyBot-<version>.zip` attached, so keep those names when changing `scripts/release-mac.sh`. A newer build is downloaded, checked (same bundle ID, Developer ID, same team) and put in place when the app quits. **TinyBot ▸ Check for Updates…** and **Settings ▸ Software Update** check on demand, restart into a waiting update and turn automatic updates off. Only Developer ID copies in a writable folder (such as Applications) update; development builds never do.
 
-To test, run a Developer ID copy (`DRY_RUN=1 scripts/release-mac.sh`) with `-updateBuild 1 -updateRestart`: it pretends to be build 1, installs the newest release over itself and restarts. `-updateFeed <url>` reads another release list. Choosing the release is checked without the app:
+To test, run a Developer ID copy (`DRY_RUN=1 scripts/release-mac.sh`) with `-updateBuild 1 -updateRestart`: it pretends to be build 1, installs the newest release over itself and restarts. `-updateFeed <url>` reads another release list. Debug builds accept `--update-page-checks`, which writes a screenshot of the Software Update page in each state to the app's temporary `UpdatePageChecks` directory. Choosing the release is checked without the app:
 
 ```bash
 xcrun swiftc RoboCar/Firmware/FirmwareReleases.swift RoboCar/Updates/MacReleases.swift Tests/MacReleasesChecks.swift -o /tmp/tinybot-mac-release-checks
