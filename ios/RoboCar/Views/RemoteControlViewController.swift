@@ -16,6 +16,7 @@ final class RemoteControlViewController: PanelViewController, DeviceModeScreen {
     private let videoFallbackImageView = UIImageView()
     private let videoPairingController = RemotePairingViewController(embedded: true)
     private let videoPairingBackground = UIView()
+    private let liveCamera = LiveCameraView()
     private var videoEmptyState: UIView { videoPairingController.view }
     private let personBoxOverlay = RemotePersonBoxOverlay()
     private let mapView: GridMapView
@@ -143,6 +144,8 @@ final class RemoteControlViewController: PanelViewController, DeviceModeScreen {
     func leaveMode() {
         isCurrentMode = false
         videoPairingController.setPairingActive(false)
+        // The brain needs the camera.
+        liveCamera.stop()
         stopVideoWatchdog()
         stopKeyboardDriveIfNeeded()
         stopSpeechRecognition()
@@ -425,12 +428,20 @@ final class RemoteControlViewController: PanelViewController, DeviceModeScreen {
         videoPairingBackground.translatesAutoresizingMaskIntoConstraints = false
         videoPairingBackground.backgroundColor = UIColor(white: 0.055, alpha: 1)
         view.insertSubview(videoPairingBackground, belowSubview: bottomControls)
+        liveCamera.translatesAutoresizingMaskIntoConstraints = false
+        view.insertSubview(liveCamera, aboveSubview: videoPairingBackground)
+        liveCamera.onShowingChanged = { [weak self] showing in self?.videoPairingController.showsLiveCamera = showing }
+        videoPairingController.liveCamera = liveCamera
         addChild(videoPairingController)
         videoEmptyState.translatesAutoresizingMaskIntoConstraints = false
         view.insertSubview(videoEmptyState, belowSubview: bottomControls)
         let preferredBottom = videoEmptyState.bottomAnchor.constraint(equalTo: cameraVideoView.bottomAnchor)
         preferredBottom.priority = .defaultHigh
         NSLayoutConstraint.activate([
+            liveCamera.topAnchor.constraint(equalTo: cameraVideoView.topAnchor),
+            liveCamera.leadingAnchor.constraint(equalTo: cameraVideoView.leadingAnchor),
+            liveCamera.trailingAnchor.constraint(equalTo: cameraVideoView.trailingAnchor),
+            liveCamera.bottomAnchor.constraint(equalTo: cameraVideoView.bottomAnchor),
             videoPairingBackground.topAnchor.constraint(equalTo: cameraVideoView.topAnchor),
             videoPairingBackground.leadingAnchor.constraint(equalTo: cameraVideoView.leadingAnchor),
             videoPairingBackground.trailingAnchor.constraint(equalTo: cameraVideoView.trailingAnchor),
@@ -530,7 +541,9 @@ final class RemoteControlViewController: PanelViewController, DeviceModeScreen {
 
     private func updatePairingActive(connected: Bool? = nil) {
         let isConnected = connected ?? client.isConnected
-        videoPairingController.setPairingActive(isCurrentMode && !isConnected && !pairingSuspendedForSettings && view.window != nil && presentedViewController == nil)
+        let active = isCurrentMode && !isConnected && !pairingSuspendedForSettings && view.window != nil && presentedViewController == nil
+        if active { liveCamera.start() } else if isConnected { liveCamera.stop() } else { liveCamera.pause() }
+        videoPairingController.setPairingActive(active)
     }
 
     #if DEBUG
@@ -737,7 +750,7 @@ final class RemoteControlViewController: PanelViewController, DeviceModeScreen {
     @objc private func settingsTapped() {
         stopKeyboardDriveIfNeeded()
         pairingSuspendedForSettings = true
-        videoPairingController.setPairingActive(false)
+        updatePairingActive()
         SettingsPanelViewController.open(makeSettings(), from: self)
     }
 
@@ -1266,6 +1279,15 @@ final class RemoteControlViewController: PanelViewController, DeviceModeScreen {
                 try capture("controller-disconnected-\(Int(size.width))x\(Int(size.height))", root: view)
                 videoPairingController.checkEmbeddedSpinner()
                 try capture("controller-connecting-\(Int(size.width))x\(Int(size.height))", root: view)
+                liveCamera.simulate(UIGraphicsImageRenderer(size: CGSize(width: 400, height: 300)).image { context in
+                    // Bright and busy, the hardest case to read over.
+                    for (index, color) in [UIColor.white, .systemYellow, .systemTeal, .lightGray].enumerated() {
+                        color.setFill()
+                        context.fill(CGRect(x: index * 100, y: 0, width: 100, height: 300))
+                    }
+                })
+                try capture("controller-live-\(Int(size.width))x\(Int(size.height))", root: view)
+                liveCamera.simulate(nil)
                 videoPairingController.endEmbeddedSpinner()
                 videoPairingController.checkEmbeddedScanner()
                 try capture("controller-scanner-\(Int(size.width))x\(Int(size.height))", root: view)

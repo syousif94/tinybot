@@ -153,6 +153,12 @@ final class RemotePairingViewController: UITableViewController, AVCaptureMetadat
     private let captureQueue = DispatchQueue(label: "com.robocar.pairing.camera")
     private var preview: AVCaptureVideoPreviewLayer?
     private var scanning = false
+    /// The camera behind this screen. While it runs it also reads the codes, as only one thing can use the camera.
+    weak var liveCamera: LiveCameraView?
+    var showsLiveCamera = false {
+        didSet { tableView.backgroundColor = showsLiveCamera ? .clear : UIColor(white: 0.055, alpha: 1) }
+    }
+    private var scansLiveCamera = false
     private var processing = false
     private var hasShownInitialQR = false
     private var scanAttempt = UUID()
@@ -462,7 +468,8 @@ final class RemotePairingViewController: UITableViewController, AVCaptureMetadat
 
     private func updateEmbeddedMode() {
         guard embedded else { return }
-        cameraSurface.isHidden = !scanning
+        cameraSurface.isHidden = !scanning || scansLiveCamera
+        liveCamera?.isDimmed = !scanning
         scannerControls.isHidden = !scanning
         invitationContent.isHidden = scanning
         pairingActions.isHidden = scanning
@@ -547,6 +554,7 @@ final class RemotePairingViewController: UITableViewController, AVCaptureMetadat
         codeSpinner.stopAnimating()
         guard !scanning else { stopScanning(); return }
         scanning = true
+        scansLiveCamera = liveCamera?.isRunning == true
         updateEmbeddedMode()
         let attempt = UUID()
         scanAttempt = attempt
@@ -571,7 +579,8 @@ final class RemotePairingViewController: UITableViewController, AVCaptureMetadat
             }
             statusLabel.text = "Scanning"
             cameraStatusLabel.text = "Scan the robot's pairing code"
-            if let frameProvider {
+            let liveFrames: (() -> CVPixelBuffer?)? = scansLiveCamera ? { [weak self] in self?.liveCamera?.capturedImage } : nil
+            if let frameProvider = frameProvider ?? liveFrames {
                 scanTimer = Timer.scheduledTimer(withTimeInterval: 0.3, repeats: true) { [weak self] _ in
                     guard let self, self.scanning, self.scanAttempt == attempt, !self.processing else { return }
                     guard let buffer = frameProvider() else {
@@ -580,7 +589,7 @@ final class RemotePairingViewController: UITableViewController, AVCaptureMetadat
                     }
                     self.statusLabel.text = "Scanning"
                     let image = CIImage(cvPixelBuffer: buffer)
-                    if let preview = self.previewContext.createCGImage(image, from: image.extent) {
+                    if !self.embedded, let preview = self.previewContext.createCGImage(image, from: image.extent) {
                         self.imageView.image = UIImage(cgImage: preview)
                     }
                     let request = VNDetectBarcodesRequest()
@@ -758,6 +767,7 @@ final class RemotePairingViewController: UITableViewController, AVCaptureMetadat
 
     private func stopScanning() {
         scanning = false
+        scansLiveCamera = false
         updateEmbeddedMode()
         scanAttempt = UUID()
         scanTimer?.invalidate()

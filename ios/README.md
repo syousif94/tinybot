@@ -31,6 +31,7 @@ Device labels use `UIDevice.current.name` and refresh on authenticated reconnect
 
 There is no mode to choose. A device is a controller unless the robot's ESP32 board is connected to it over Bluetooth, and then it is the brain. Connect the board with **Bluetooth** on the controller's Connect Your Robot screen, or in Settings › ESP32 Board. The screens crossfade; an open Settings panel or 3D model editor stays open, and the controller keeps its chats (`RoboCar/Views/ModeViewController.swift`).
 
+- On a device with LiDAR, a controller without a robot shows its own camera and LiDAR mesh behind the pairing code (`RoboCar/Views/LiveCameraView.swift`). It stops once a robot is connected or the device becomes the brain, which scans with its own session.
 - Disconnecting the board in Settings returns the device to controller at once and forgets the board.
 - If the link drops instead, the device stays the brain, with its map, for 15 seconds while Bluetooth reconnects. After that it becomes a controller, and turns back into the brain when the board returns. The map starts again in that case.
 - When the app opens, it reconnects to whatever it was last connected to: the board over Bluetooth, or the brain it was controlling (`RoboCar/Remote/LastConnection.swift`). While it looks for the board, the icon of **Bluetooth** pulses in blue with a small spinner, and tapping that stops looking for the board and forgets it. A board disconnected by the user is not reconnected.
