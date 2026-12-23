@@ -302,12 +302,6 @@ final class RemoteControlViewController: PanelViewController, DeviceModeScreen {
         joystickView.onRelease = { [weak self] in self?.stopJoystickDrive() }
         view.addSubview(joystickView)
 
-        configureIconGlassButton(runButton, systemImageName: "play.fill")
-        configureIconGlassButton(pauseButton, systemImageName: "pause.fill")
-        configureIconGlassButton(clearButton, systemImageName: "trash")
-        configureIconGlassButton(settingsButton, systemImageName: "gearshape.fill")
-        configureIconGlassButton(chatButton, systemImageName: "bubble.left.and.bubble.right")
-        configureIconGlassButton(modelButton, systemImageName: "cube")
         chatButton.addTarget(self, action: #selector(chatTapped), for: .touchUpInside)
         modelButton.addTarget(self, action: #selector(modelTapped), for: .touchUpInside)
         runButton.addTarget(self, action: #selector(runRouteTapped), for: .touchUpInside)
@@ -321,16 +315,22 @@ final class RemoteControlViewController: PanelViewController, DeviceModeScreen {
         bottomControls.layer.borderColor = UIColor.white.withAlphaComponent(0.18).cgColor
         let buttons = UIStackView(arrangedSubviews: [chatButton, modelButton, settingsButton, runButton, pauseButton, clearButton])
         buttons.translatesAutoresizingMaskIntoConstraints = false
-        buttons.spacing = 8
+        buttons.spacing = 6
         bottomControls.contentView.addSubview(buttons)
         view.addSubview(bottomControls)
-        for (button, title) in [(chatButton, "Chat"), (modelButton, "3D Model"), (settingsButton, "Settings"), (runButton, "Run"), (pauseButton, "Pause"), (clearButton, "Clear Waypoints")] {
+        for (button, title, icon) in [
+            (chatButton, "Chat", "bubble.left.and.bubble.right"),
+            (modelButton, "3D Model", "cube"),
+            (settingsButton, "Settings", "gearshape.fill"),
+            (runButton, "Run", "play.fill"),
+            (pauseButton, "Pause", "pause.fill"),
+            (clearButton, "Clear", "trash")
+        ] {
+            // The same labeled icons as the brain's toolbar.
+            button.configuration = LiDARViewController.barButtonConfiguration(title, image: LiDARViewController.barIcon(icon), color: .white)
             button.backgroundColor = .clear
-            button.layer.borderWidth = 0
-            button.layer.shadowOpacity = 0
-            button.layer.cornerRadius = 0
-            button.accessibilityLabel = title
-            button.toolTip = title
+            button.accessibilityLabel = button === clearButton ? "Clear Waypoints" : title
+            button.toolTip = button.accessibilityLabel
             button.addGestureRecognizer(UIHoverGestureRecognizer(target: self, action: #selector(tabButtonHovered(_:))))
             // Light up and shrink while pressed, like the system tab bar.
             button.configurationUpdateHandler = { button in
@@ -341,7 +341,7 @@ final class RemoteControlViewController: PanelViewController, DeviceModeScreen {
                     button.transform = pressed ? CGAffineTransform(scaleX: 0.88, y: 0.88) : .identity
                 }
             }
-            let width = button.widthAnchor.constraint(equalToConstant: 44)
+            let width = button.widthAnchor.constraint(equalToConstant: 54)
             width.priority = .init(999)
             width.isActive = true
             button.heightAnchor.constraint(equalToConstant: 44).isActive = true
@@ -1199,6 +1199,9 @@ final class RemoteControlViewController: PanelViewController, DeviceModeScreen {
             updateRouteControls(connected: true)
             precondition(runButton.isHidden && !pauseButton.isHidden && !clearButton.isHidden)
             try capture("controller-route", root: view)
+            for button in [chatButton, modelButton, settingsButton, pauseButton, clearButton] {
+                precondition(button.bounds.width >= button.intrinsicContentSize.width, "The toolbar titles fit")
+            }
             let originalBounds = view.bounds
             for size in [CGSize(width: 390, height: 844), CGSize(width: 1024, height: 700), CGSize(width: 600, height: 400)] {
                 view.bounds = CGRect(origin: .zero, size: size)

@@ -49,14 +49,15 @@ class LiDARViewController: UIViewController, DeviceModeScreen {
         UIBezierPath(roundedRect: CGRect(x: 5, y: 20, width: 20, height: 2.5), cornerRadius: 1.25).fill()
     }.withRenderingMode(.alwaysTemplate)
 
-    private static func barIcon(_ systemName: String) -> UIImage {
+    static func barIcon(_ systemName: String) -> UIImage {
         let symbol = UIImage(systemName: systemName, withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .medium))!
-        return UIGraphicsImageRenderer(size: barIconSize).image { _ in
-            symbol.draw(at: CGPoint(x: (barIconSize.width - symbol.size.width) / 2, y: (barIconSize.height - symbol.size.height) / 2))
+        let size = CGSize(width: max(barIconSize.width, ceil(symbol.size.width)), height: barIconSize.height)
+        return UIGraphicsImageRenderer(size: size).image { _ in
+            symbol.draw(at: CGPoint(x: (size.width - symbol.size.width) / 2, y: (size.height - symbol.size.height) / 2))
         }.withRenderingMode(.alwaysTemplate)
     }
 
-    private static func barButtonConfiguration(_ title: String, image: UIImage, color: UIColor) -> UIButton.Configuration {
+    static func barButtonConfiguration(_ title: String, image: UIImage, color: UIColor) -> UIButton.Configuration {
         var configuration = UIButton.Configuration.plain()
         configuration.attributedTitle = AttributedString(title, attributes: AttributeContainer([.font: UIFont.systemFont(ofSize: 10, weight: .medium)]))
         configuration.image = image
