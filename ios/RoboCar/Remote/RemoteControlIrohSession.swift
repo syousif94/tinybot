@@ -188,7 +188,7 @@ final class RemoteControlIrohSession {
             ticket: EndpointTicket.fromAddr(addr: endpoint.addr()).description,
             name: UIDevice.current.name, role: role)
         invitation = value
-        invitationDeadline = ProcessInfo.processInfo.systemUptime + 120
+        invitationDeadline = ProcessInfo.processInfo.systemUptime + RemotePairingInvitation.lifetime
         return try value.encoded
     }
 

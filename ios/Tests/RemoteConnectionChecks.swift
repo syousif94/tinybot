@@ -88,7 +88,7 @@ struct RemoteConnectionChecks {
         } catch {}
         do {
             _ = try RemotePairingInvitation.decode(invitation.encoded, localID: controller.id().description,
-                                                   role: .controller, now: Date().addingTimeInterval(200))
+                                                   role: .controller, now: Date().addingTimeInterval(RemotePairingInvitation.lifetime + 1))
             fatalError("Expired invitation accepted")
         } catch {}
 

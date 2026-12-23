@@ -161,6 +161,8 @@ final class RemotePairingViewController: UITableViewController, AVCaptureMetadat
     private var scansLiveCamera = false
     private var processing = false
     private var hasShownInitialQR = false
+    /// The pairing code last drawn, to tell it from a camera frame in the same view.
+    private var codeImage: UIImage?
     private var scanAttempt = UUID()
     private let previewContext = CIContext()
     private var timer: Timer?
@@ -519,12 +521,16 @@ final class RemotePairingViewController: UITableViewController, AVCaptureMetadat
         stopScanning()
         timer?.invalidate()
         timer = nil
-        imageView.image = nil
-        if !embedded {
-            statusLabel.text = "Preparing pairing code..."
-            statusLabel.isHidden = false
+        // A code that is being replaced stays up until the new one is ready, so renewing doesn't flash a spinner.
+        let replacing = imageView.image != nil && imageView.image === codeImage
+        if !replacing {
+            imageView.image = nil
+            if !embedded {
+                statusLabel.text = "Preparing pairing code..."
+                statusLabel.isHidden = false
+            }
+            codeSpinner.startAnimating()
         }
-        codeSpinner.startAnimating()
         operation?.cancel()
         operation = Task {
             do {
@@ -532,9 +538,12 @@ final class RemotePairingViewController: UITableViewController, AVCaptureMetadat
                 guard !Task.isCancelled, !transport.isConnected, !embedded || pairingActive else { return }
                 renderInvitation(text)
                 if embedded { updateProblem() } else { statusLabel.text = nil }
-                renewCode(after: 120)
+                renewCode(after: RemotePairingInvitation.lifetime)
             } catch {
                 guard !Task.isCancelled else { return }
+                // The code that was kept on screen no longer works.
+                imageView.image = nil
+                codeSpinner.startAnimating()
                 guard embedded else { showError(error); return }
                 // Keep trying rather than leaving an empty code.
                 if case RemotePairingError.cancelled = error {} else {
@@ -630,7 +639,8 @@ final class RemotePairingViewController: UITableViewController, AVCaptureMetadat
         if let output = filter?.outputImage,
            let image = CIContext().createCGImage(output.transformed(by: CGAffineTransform(scaleX: 6, y: 6)),
                from: output.extent.applying(CGAffineTransform(scaleX: 6, y: 6))) {
-            imageView.image = UIImage(cgImage: image)
+            codeImage = UIImage(cgImage: image)
+            imageView.image = codeImage
         }
     }
 

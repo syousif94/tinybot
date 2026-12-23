@@ -120,6 +120,8 @@ struct RemotePairingInvitation: Codable {
     let expiresAt: Date
 
     static let prefix = "robocar-pair:"
+    /// How long a code can be scanned after it's made.
+    static let lifetime: TimeInterval = 300
 
     init(ticket: String, name: String, role: RemotePeerRole, now: Date = Date()) throws {
         var bytes = [UInt8](repeating: 0, count: 32)
@@ -130,7 +132,7 @@ struct RemotePairingInvitation: Codable {
         self.name = String(name.prefix(32))
         self.role = role
         token = Data(bytes).base64EncodedString()
-        expiresAt = now.addingTimeInterval(120)
+        expiresAt = now.addingTimeInterval(Self.lifetime)
     }
 
     var encoded: String {
@@ -151,7 +153,7 @@ struct RemotePairingInvitation: Codable {
         let address = try EndpointTicket.fromString(str: invitation.ticket).endpointAddr()
         guard address.id().description != localID else { throw RemotePairingError.invalidInvitation }
         guard invitation.expiresAt > now,
-              invitation.expiresAt.timeIntervalSince(now) <= 180 else {
+              invitation.expiresAt.timeIntervalSince(now) <= lifetime + 60 else {
             throw RemotePairingError.expiredInvitation
         }
         return invitation
