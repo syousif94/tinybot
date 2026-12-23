@@ -13,9 +13,28 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
 
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
-        // Override point for customization after application launch.
+        #if targetEnvironment(macCatalyst)
+        MacUpdater.shared.start()
+        #endif
         return true
     }
+
+    #if targetEnvironment(macCatalyst)
+    func applicationWillTerminate(_ application: UIApplication) {
+        MacUpdater.shared.installOnQuit()
+    }
+
+    override func buildMenu(with builder: UIMenuBuilder) {
+        super.buildMenu(with: builder)
+        guard builder.system == .main else { return }
+        let check = UICommand(title: "Check for Updates…", action: #selector(checkForUpdates))
+        builder.insertSibling(UIMenu(options: .displayInline, children: [check]), afterMenu: .about)
+    }
+
+    @objc private func checkForUpdates() {
+        Task { await MacUpdater.shared.checkFromMenu() }
+    }
+    #endif
 
     // MARK: UISceneSession Lifecycle
 

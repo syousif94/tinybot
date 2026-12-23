@@ -75,6 +75,9 @@ class ControlPanelViewController: PanelViewController, ModeSettings {
             NotificationCenter.default.addObserver(self, selector: #selector(reloadPages), name: name, object: nil)
         }
         NotificationCenter.default.addObserver(self, selector: #selector(appDidEnterBackground), name: UIApplication.didEnterBackgroundNotification, object: nil)
+        #if targetEnvironment(macCatalyst)
+        NotificationCenter.default.addObserver(self, selector: #selector(reloadPages), name: .macUpdaterChanged, object: nil)
+        #endif
         connectionChanged()
     }
 
@@ -174,12 +177,16 @@ class ControlPanelViewController: PanelViewController, ModeSettings {
         let reset = SettingsRow(title: "Reset Map", destructive: true) { [weak self] in self?.confirmResetMap() }
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
+        var diagnostics = [log]
+        #if targetEnvironment(macCatalyst)
+        diagnostics.append(MacUpdater.shared.settingsRow { [weak self] in self?.push($0) })
+        #endif
         return [
             SettingsSection(rows: [controller]),
             SettingsSection(header: "Controllers", rows: [devices]),
             SettingsSection(header: "Robot", rows: [board, batteryRow, servos, drive, model]),
             SettingsSection(header: "Network", rows: [telemetry]),
-            SettingsSection(header: "Diagnostics", rows: [log]),
+            SettingsSection(header: "Diagnostics", rows: diagnostics),
             SettingsSection(rows: [reset], footer: "Reset Map clears the grid and the starting position.\n\nTinyBot \(version) (\(build))")
         ]
     }

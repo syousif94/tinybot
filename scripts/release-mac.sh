@@ -10,6 +10,7 @@
 #      the project to macOS, and always switches it back to iOS.
 #   2. Check the result: stapled, accepted by Gatekeeper, the build it says it is.
 #   3. Push main and release TinyBot-<version>.dmg / .zip on GitHub (tag mac-v<version>-<build>).
+#      The Mac app updates itself from these (ios/RoboCar/Updates), so the tag and .zip names must stay as they are.
 #
 # Set up signing in SelfStore ▸ Settings first. Needs `gh auth login`.
 #

@@ -42,6 +42,17 @@ Debug builds accept `--mode-checks`, which walks through these changes with a si
 
 The robot is tall for its wheelbase, so a sudden change in forward power tips it over. The board's firmware ramps forward power itself (`esp32/src/ramp.rs`), including when its watchdog stops the motors; the app sends motor powers as they are. This needs firmware 0.2.1 or later (0.2.0 was built with the wrong compiler and does not start).
 
+## Updating the Mac App
+
+The Mac app updates itself from this repository's GitHub releases (`RoboCar/Updates/MacUpdater.swift`). At launch and every six hours it looks for the newest release tagged `mac-v<version>-<build>` with `TinyBot-<version>.zip` attached, so keep those names when changing `scripts/release-mac.sh`. A newer build is downloaded, checked (same bundle ID, Developer ID, same team) and put in place when the app quits. **TinyBot ▸ Check for Updates…** and **Settings ▸ Software Update** check on demand, restart into a waiting update and turn automatic updates off. Only Developer ID copies in a writable folder (such as Applications) update; development builds never do.
+
+To test, run a Developer ID copy (`DRY_RUN=1 scripts/release-mac.sh`) with `-updateBuild 1 -updateRestart`: it pretends to be build 1, installs the newest release over itself and restarts. `-updateFeed <url>` reads another release list. Choosing the release is checked without the app:
+
+```bash
+xcrun swiftc RoboCar/Firmware/FirmwareReleases.swift RoboCar/Updates/MacReleases.swift Tests/MacReleasesChecks.swift -o /tmp/tinybot-mac-release-checks
+/tmp/tinybot-mac-release-checks
+```
+
 ## Flashing the Board's Firmware (Mac)
 
 On Mac, Settings has a **Firmware** page (under Robot on the controller, and on the ESP32 Board page). Connect the board's USB port to the Mac. The page lists the USB serial ports it finds, with the firmware version each board reports (boards running firmware older than 0.2.1 do not report one). Select a board and choose **Flash Firmware** to write the image included with the app, or **Choose File…** for another merged `.bin`. **From GitHub** lists the firmware releases of github.com/syousif94/tinybot, marking those newer than the included image; selecting one downloads it (once) and uses it. The page shows progress, checks what was written against the image and restarts the board. The board's saved Wi-Fi network and radio mode are kept.

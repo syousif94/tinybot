@@ -69,6 +69,9 @@ final class RemoteControlSettingsViewController: PanelViewController, ModeSettin
         for name in [Notification.Name.remotePeersChanged, .remoteConnectionHistoryChanged, .remoteCommsLogChanged, .esp32ConnectionChanged] {
             NotificationCenter.default.addObserver(self, selector: #selector(reloadPages), name: name, object: nil)
         }
+        #if targetEnvironment(macCatalyst)
+        NotificationCenter.default.addObserver(self, selector: #selector(reloadPages), name: .macUpdaterChanged, object: nil)
+        #endif
         setConnected(client.isConnected)
     }
 
@@ -203,15 +206,17 @@ final class RemoteControlSettingsViewController: PanelViewController, ModeSettin
             self?.navigation.pushViewController(ESP32BoardViewController(), animated: true)
         }
         var robotRows = [devices, servos]
+        var deviceRows = [board]
         #if targetEnvironment(macCatalyst)
         robotRows.append(SettingsRow(title: "Firmware", icon: "memorychip", color: .systemIndigo) { [weak self] in
             self?.navigation.pushViewController(FirmwareUpdater.makePage(), animated: true)
         })
+        deviceRows.append(MacUpdater.shared.settingsRow { [weak self] in self?.navigation.pushViewController($0, animated: true) })
         #endif
         return [
             SettingsSection(rows: [robot]),
             SettingsSection(header: "Robot", rows: robotRows),
-            SettingsSection(header: "This Device", rows: [board], footer: "Connect the robot's board over Bluetooth to make this device its brain."),
+            SettingsSection(header: "This Device", rows: deviceRows, footer: "Connect the robot's board over Bluetooth to make this device its brain."),
             SettingsSection(header: "Diagnostics", rows: [log], footer: "TinyBot \(version) (\(build))")
         ]
     }
@@ -316,6 +321,8 @@ struct SettingsRow {
     var swipe: (title: String, action: () -> Void)?
     /// An editable field shown across the row, kept by its owner so typing survives reloads.
     var field: UITextField?
+    /// A switch at the end of the row.
+    var toggle: (isOn: Bool, changed: (Bool) -> Void)?
 
     init(title: String, subtitle: String? = nil, detail: String? = nil, icon: String? = nil, color: UIColor = .systemGray,
          checked: Bool = false, tint: Bool = false, destructive: Bool = false, selectable: Bool = true, action: (() -> Void)? = nil) {
@@ -382,6 +389,14 @@ class SettingsListController: UITableViewController {
         let row = sections[indexPath.section].rows[indexPath.row]
         let cell = tableView.dequeueReusableCell(withIdentifier: "row", for: indexPath)
         cell.contentView.subviews.filter { $0 is UITextField }.forEach { $0.removeFromSuperview() }
+        cell.accessoryView = row.toggle.map { toggle in
+            let control = UISwitch(frame: .zero, primaryAction: UIAction { action in
+                if let control = action.sender as? UISwitch { toggle.changed(control.isOn) }
+            })
+            control.isOn = toggle.isOn
+            control.accessibilityLabel = row.title
+            return control
+        }
         if let field = row.field {
             var content = UIListContentConfiguration.cell()
             if let icon = row.icon {
