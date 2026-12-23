@@ -17,27 +17,6 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         return true
     }
 
-    #if targetEnvironment(macCatalyst)
-    override func buildMenu(with builder: UIMenuBuilder) {
-        super.buildMenu(with: builder)
-        guard builder.system == UIMenuSystem.main else { return }
-
-        let modeMenu = UIMenu(title: "Mode", children: [
-            UICommand(title: "Controller", action: #selector(switchToController)),
-            UICommand(title: "Brain", action: #selector(switchToHost))
-        ])
-        builder.insertSibling(modeMenu, beforeMenu: .window)
-    }
-
-    @objc private func switchToController() {
-        requestAppRoleSwitch(.controller)
-    }
-
-    @objc private func switchToHost() {
-        requestAppRoleSwitch(.robot)
-    }
-    #endif
-
     // MARK: UISceneSession Lifecycle
 
     func application(_ application: UIApplication, configurationForConnecting connectingSceneSession: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration {

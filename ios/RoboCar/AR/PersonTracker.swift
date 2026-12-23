@@ -160,12 +160,17 @@ class PersonTracker {
             log("⚠️ OSNetReID model not found in bundle")
             return
         }
-        do {
-            let mlModel = try MLModel(contentsOf: modelURL)
-            reidModel = try VNCoreMLModel(for: mlModel)
-            log("✅ OSNet ReID model loaded")
-        } catch {
-            log("⚠️ Failed to load OSNet model: \(error)")
+        // Loading takes long enough to stall the screen, so it happens in the background.
+        Task.detached(priority: .userInitiated) { [weak self] in
+            do {
+                let model = try VNCoreMLModel(for: MLModel(contentsOf: modelURL))
+                await MainActor.run { [weak self] in
+                    self?.reidModel = model
+                    self?.log("✅ OSNet ReID model loaded")
+                }
+            } catch {
+                await self?.log("⚠️ Failed to load OSNet model: \(error)")
+            }
         }
     }
 

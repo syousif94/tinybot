@@ -348,8 +348,8 @@ final class PanelWindows {
         if entry.kind.isTransient { entries.removeValue(forKey: key) }
     }
 
-    func closeAll(ownerID: String) {
-        let keys = entries.keys.filter { $0.hasPrefix(ownerID + ":") }
+    func closeAll(ownerID: String, keeping kept: Set<Kind> = []) {
+        let keys = entries.filter { $0.key.hasPrefix(ownerID + ":") && !kept.contains($0.value.kind) }.map(\.key)
         for key in keys {
             guard let entry = entries.removeValue(forKey: key) else { continue }
             entry.controller.panelResignedKey()

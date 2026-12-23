@@ -9,20 +9,22 @@ nonisolated enum RemotePeerRole: String, Codable, Sendable {
 struct RemotePeer: Codable, Equatable, Identifiable {
     let id: String
     var name: String
-    let role: RemotePeerRole
+    /// What the device was doing when last seen. Any paired device can hold the board, so this never decides who may connect.
+    var role: RemotePeerRole
     var ticket: String
     let pairedAt: Date
     var confirmed = true
 }
 
 nonisolated enum RemotePairingError: LocalizedError {
-    case invalidInvitation, expiredInvitation, notPaired, busy, cancelled, storage(OSStatus)
+    case invalidInvitation, expiredInvitation, notPaired, noBoard, busy, cancelled, storage(OSStatus)
 
     var errorDescription: String? {
         switch self {
         case .invalidInvitation: return "Invalid device invitation."
         case .expiredInvitation: return "Pairing invitation expired. Show a new QR code."
         case .notPaired: return "Device is not paired. Scan a new QR code."
+        case .noBoard: return "That device has no robot connected."
         case .busy: return "A controller is already connected."
         case .cancelled: return "Connection cancelled."
         case .storage: return "Could not access secure device storage."
@@ -88,7 +90,7 @@ final class RemotePeerStore {
     }
 
     func selectHost(_ id: String) throws {
-        guard peer(id)?.role == .robot else { throw RemotePairingError.notPaired }
+        guard peer(id) != nil else { throw RemotePairingError.notPaired }
         var updated = record
         updated.selectedHostID = id
         try save(updated)

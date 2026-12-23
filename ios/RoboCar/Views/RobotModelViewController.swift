@@ -48,7 +48,9 @@ private final class ToolRowView: UIScrollView {
 }
 
 final class RobotModelViewController: PanelViewController, HalfOpeningPage, UIDocumentPickerDelegate, UITableViewDataSource, UITableViewDelegate, UITableViewDragDelegate, UITableViewDropDelegate, UIGestureRecognizerDelegate {
-    let motors: RobotRigMotorController
+    private(set) var motors: RobotRigMotorController
+    /// The open editor or, on Mac, the one its window reopens.
+    private(set) static weak var current: RobotModelViewController?
     private var viewport = RobotModelSceneView()
     private let viewportHost = UIView()
     private let table = UITableView(frame: .zero, style: .plain)
@@ -292,6 +294,19 @@ final class RobotModelViewController: PanelViewController, HalfOpeningPage, UIDo
         self.motors = motors
         super.init(nibName: nil, bundle: nil)
         PanelPresentation.preparePush(self)
+        Self.current = self
+    }
+
+    /// Moves the editor to other motors when the device changes mode, leaving the model as it is.
+    func use(_ next: RobotRigMotorController) {
+        let old = motors
+        old.setActive(false)
+        old.onChange = nil
+        motors = next
+        guard isViewLoaded else { return }
+        next.onChange = { [weak self] in self?.motorUpdate() }
+        next.setActive(view.window != nil)
+        refresh()
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }

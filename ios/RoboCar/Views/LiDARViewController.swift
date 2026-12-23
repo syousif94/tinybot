@@ -12,11 +12,12 @@ import Vision
 import CoreImage
 import CoreLocation
 
-class LiDARViewController: UIViewController {
+class LiDARViewController: UIViewController, DeviceModeScreen {
     
     // MARK: - Views
     
-    private var arView: ARView!
+    /// Slow to create, so it is made with the screen, ahead of showing it.
+    private let arView = ARView(frame: .zero)
     private var gridMapView: GridMapView!
     private var statusLabel: UILabel!
     private let lidarUnavailableView = UIStackView()
@@ -237,23 +238,35 @@ class LiDARViewController: UIViewController {
         startARSession()
     }
     
-    override func viewDidAppear(_ animated: Bool) {
-        super.viewDidAppear(animated)
-        // Auto-connect to ESP32 on launch
-        ESP32BLEManager.shared.autoConnect()
-    }
-    
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
-        if presentedViewController != nil {
-            ESP32BLEManager.shared.stopAll()
-            return
-        }
-        UIApplication.shared.isIdleTimerDisabled = false
-        arView.session.pause()
-        displayLink?.invalidate()
-        RemoteControlHostService.shared.stop()
+        ESP32BLEManager.shared.stopAll()
+    }
+
+    // MARK: - Mode
+
+    /// Ends everything this screen drives. It is discarded afterwards.
+    func leaveMode() {
+        NotificationCenter.default.removeObserver(self)
+        if NLNavigator.shared.isRunning { NLNavigator.shared.stop() }
+        if ExplorationController.shared.isExploring { ExplorationController.shared.stopExploration() }
+        pendingFollow = nil
+        if personTracker.state != .idle { stopFollowMode() }
+        stopRoute()
+        pathNavigator.onStateChanged = nil
+        pathNavigator.onPathUpdated = nil
+        NLNavigator.shared.onStatusChanged = nil
         voiceAssistant.stop()
+        RemoteControlHostService.shared.stop()
+        for id in [remoteServoListObserverID, remoteServoStateObserverID, remoteServoPositionsObserverID, remoteServoAxisStatusObserverID].compactMap({ $0 }) {
+            ESP32BLEManager.shared.removeServoObserver(id)
+        }
+        ESP32BLEManager.shared.stopAll()
+        displayLink?.invalidate()
+        displayLink = nil
+        locationManager.stopUpdatingHeading()
+        arView.session.pause()
+        UIApplication.shared.isIdleTimerDisabled = false
     }
     
     override func viewDidLayoutSubviews() {
@@ -267,7 +280,6 @@ class LiDARViewController: UIViewController {
     // MARK: - Setup
     
     private func setupARView() {
-        arView = ARView(frame: .zero)
         arView.translatesAutoresizingMaskIntoConstraints = false
         
         // Disable automatic session configuration
@@ -612,6 +624,12 @@ class LiDARViewController: UIViewController {
 
     @objc private func settingsButtonTapped() {
         stopHeldJoystick()
+        SettingsPanelViewController.open(makeSettings(), from: self)
+    }
+
+    func attach(_ editor: RobotModelViewController) { editor.use(.local()) }
+
+    func makeSettings() -> ModeSettings {
         let controlPanel = ControlPanelViewController()
         controlPanel.onPairDevices = { [weak self, weak controlPanel] in
             guard let controlPanel else { return }
@@ -620,14 +638,7 @@ class LiDARViewController: UIViewController {
         controlPanel.onResetMap = { [weak self] in
             self?.performReset()
         }
-        #if targetEnvironment(macCatalyst)
-        guard let scene = view.window?.windowScene else { return }
-        PanelWindows.shared.open(.settings, from: scene) { controlPanel }
-        #else
-        controlPanel.modalPresentationStyle = .pageSheet
-        PanelPresentation.prepare(controlPanel)
-        present(controlPanel, animated: true)
-        #endif
+        return controlPanel
     }
     
     private func showRemotePairing(from owner: UIViewController) {

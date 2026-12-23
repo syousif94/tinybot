@@ -1,13 +1,13 @@
 import UIKit
 
 /// Controller settings laid out like the Settings app: a list of pages with icons, inside its own navigation stack.
-final class RemoteControlSettingsViewController: PanelViewController {
+final class RemoteControlSettingsViewController: PanelViewController, ModeSettings {
     enum Mode { case combined, settings, servos }
     private let mode: Mode
     private let client: RemoteControlClientService
     private var discoveredHosts: [RemotePeer]
     private let keyboardDriveState = KeyboardDriveState()
-    private let navigation = UINavigationController()
+    let navigation = UINavigationController()
     private let servoListView = ServoControlListView()
     private let servoStatusLabel = UILabel()
     private let servoRangeField = UITextField()
@@ -48,7 +48,6 @@ final class RemoteControlSettingsViewController: PanelViewController {
             let page = SettingsListController(style: .insetGrouped) { [weak self] in self?.rootSections() ?? [] }
             page.title = "Settings"
             page.navigationItem.largeTitleDisplayMode = .always
-            page.navigationItem.leftBarButtonItem = roleMenuItem(current: .controller)
             rootPage = page
             root = page
         }
@@ -67,7 +66,7 @@ final class RemoteControlSettingsViewController: PanelViewController {
             navigation.view.trailingAnchor.constraint(equalTo: view.trailingAnchor)
         ])
         navigation.didMove(toParent: self)
-        for name in [Notification.Name.remotePeersChanged, .remoteConnectionHistoryChanged, .remoteCommsLogChanged] {
+        for name in [Notification.Name.remotePeersChanged, .remoteConnectionHistoryChanged, .remoteCommsLogChanged, .esp32ConnectionChanged] {
             NotificationCenter.default.addObserver(self, selector: #selector(reloadPages), name: name, object: nil)
         }
         setConnected(client.isConnected)
@@ -198,6 +197,11 @@ final class RemoteControlSettingsViewController: PanelViewController {
                               icon: "list.bullet.rectangle.portrait", color: .systemGray) { [weak self] in self?.showLog() }
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
+        let ble = ESP32BLEManager.shared
+        let board = SettingsRow(title: "ESP32 Board", detail: ble.connectionState == .disconnected ? "Not Connected" : ble.connectionState.displayText,
+                                icon: "cpu", color: ble.connectionState == .disconnected ? .systemGray : .systemYellow) { [weak self] in
+            self?.navigation.pushViewController(ESP32BoardViewController(), animated: true)
+        }
         var robotRows = [devices, servos]
         #if targetEnvironment(macCatalyst)
         robotRows.append(SettingsRow(title: "Firmware", icon: "memorychip", color: .systemIndigo) { [weak self] in
@@ -207,6 +211,7 @@ final class RemoteControlSettingsViewController: PanelViewController {
         return [
             SettingsSection(rows: [robot]),
             SettingsSection(header: "Robot", rows: robotRows),
+            SettingsSection(header: "This Device", rows: [board], footer: "Connect the robot's board over Bluetooth to make this device its brain."),
             SettingsSection(header: "Diagnostics", rows: [log], footer: "TinyBot \(version) (\(build))")
         ]
     }
@@ -221,7 +226,7 @@ final class RemoteControlSettingsViewController: PanelViewController {
     }
 
     private func deviceSections() -> [SettingsSection] {
-        pairedDeviceSections(role: .robot, connectedID: connectedPeer?.id, connect: { [weak self] host in self?.client.connect(to: host) }) { [weak self] in
+        pairedDeviceSections(connectedID: connectedPeer?.id, connect: { [weak self] host in self?.client.connect(to: host) }) { [weak self] in
             guard let self else { return }
             self.client.sendStopDrive()
             RemotePairingViewController.show(from: self)
@@ -294,30 +299,6 @@ final class RemoteControlSettingsViewController: PanelViewController {
 
 // MARK: - Settings list
 
-/// A small pull-down in the corner of Settings that switches what this device is.
-func roleMenuItem(current: RoboCarAppRole) -> UIBarButtonItem {
-    let controller = current == .controller
-    let menu = UIMenu(title: "Use This Device As", children: [
-        UIAction(title: "Controller", image: UIImage(systemName: "gamecontroller"), state: controller ? .on : .off) { _ in
-            if !controller { requestAppRoleSwitch(.controller) }
-        },
-        UIAction(title: "Brain", image: UIImage(systemName: "cpu"), state: controller ? .off : .on) { _ in
-            if controller { requestAppRoleSwitch(.robot) }
-        }
-    ])
-    var configuration = UIButton.Configuration.plain()
-    configuration.title = controller ? "Controller" : "Brain"
-    configuration.image = UIImage(systemName: "chevron.up.chevron.down")
-    configuration.imagePlacement = .trailing
-    configuration.imagePadding = 4
-    configuration.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 10, weight: .semibold)
-    let button = UIButton(configuration: configuration)
-    button.menu = menu
-    button.showsMenuAsPrimaryAction = true
-    button.accessibilityLabel = "Device role: " + (controller ? "Controller" : "Brain")
-    return UIBarButtonItem(customView: button)
-}
-
 struct SettingsRow {
     var title: String
     var subtitle: String?
@@ -363,8 +344,8 @@ struct SettingsSection {
 }
 
 /// A grouped list of rows with Settings-style icon tiles, rebuilt from its source on reload.
-final class SettingsListController: UITableViewController {
-    private let source: () -> [SettingsSection]
+class SettingsListController: UITableViewController {
+    var source: () -> [SettingsSection]
     private var sections: [SettingsSection] = []
 
     init(style: UITableView.Style, source: @escaping () -> [SettingsSection]) {
@@ -481,19 +462,18 @@ final class SettingsListController: UITableViewController {
     }
 }
 
-/// Paired devices of one role with a way to pair more, then recent connections.
-func pairedDeviceSections(role: RemotePeerRole, connectedID: String?, connect: ((RemotePeer) -> Void)?, disconnect: (() -> Void)? = nil,
+/// Paired devices with a way to pair more, then recent connections. A controller taps one to connect to it.
+func pairedDeviceSections(connectedID: String?, connect: ((RemotePeer) -> Void)?, disconnect: (() -> Void)? = nil,
                           pairNew: @escaping () -> Void) -> [SettingsSection] {
     let dates = DateFormatter()
     dates.dateStyle = .medium
     dates.timeStyle = .none
-    let peers = RemoteControlIrohSession.shared.store?.peers.filter { $0.role == role } ?? []
-    let noun = role == .robot ? "robot" : "controller"
+    let peers = RemoteControlIrohSession.shared.store?.peers ?? []
     var rows = peers.map { peer in
         let connected = connectedID == peer.id
         let last = RemoteConnectionHistory.shared.lastConnected(peer.id).map { "Last connected " + relativeDate($0) } ?? "Paired \(dates.string(from: peer.pairedAt))"
         var row = SettingsRow(title: peer.name, subtitle: connected ? "Connected" : last,
-                              icon: role == .robot ? "car.side.fill" : "iphone", color: connected ? .systemGreen : .systemBlue,
+                              icon: peer.role == .robot ? "car.side.fill" : "iphone", color: connected ? .systemGreen : .systemBlue,
                               checked: connected, action: connect.map { connect in { connect(peer) } })
         row.swipe = ("Forget", { try? RemoteControlIrohSession.shared.removePeer(peer.id) })
         return row
@@ -501,12 +481,12 @@ func pairedDeviceSections(role: RemotePeerRole, connectedID: String?, connect: (
     if connectedID != nil, let disconnect {
         rows.append(SettingsRow(title: "Disconnect", icon: "xmark", color: .systemRed, tint: true, action: disconnect))
     }
-    rows.append(SettingsRow(title: role == .robot ? "Pair New Robot…" : "Pair New Controller…", icon: "qrcode.viewfinder", color: .systemIndigo,
+    rows.append(SettingsRow(title: "Pair New Device…", icon: "qrcode.viewfinder", color: .systemIndigo,
                             tint: true, action: pairNew))
     let footer = peers.isEmpty
-        ? (role == .robot ? "Scan a robot's QR code to pair it." : "Show this device's QR code to a controller to pair it.")
-        : (connect == nil ? "Swipe a \(noun) to forget it." : "Tap a \(noun) to connect to it, or swipe to forget it.")
-    var sections = [SettingsSection(header: role == .robot ? "Robots" : "Controllers", rows: rows, footer: footer)]
+        ? "Scan the other device's QR code, or show it this one's."
+        : (connect == nil ? "Swipe a device to forget it." : "Tap the device on your robot to connect to it, or swipe to forget one.")
+    var sections = [SettingsSection(header: "Devices", rows: rows, footer: footer)]
     let history = RemoteConnectionHistory.shared.entries.prefix(50).map { entry in
         SettingsRow(title: entry.name, subtitle: (entry.connected ? "Connected " : "Disconnected ") + relativeDate(entry.date),
                     icon: entry.connected ? "link" : "link.badge.plus", color: entry.connected ? .systemGreen : .systemGray)

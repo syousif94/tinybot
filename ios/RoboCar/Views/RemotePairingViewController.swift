@@ -70,6 +70,8 @@ final class RemotePairingViewController: UITableViewController, AVCaptureMetadat
     private let invitationContent = UIScrollView()
     private let scannerControls = UIStackView()
     private let pairingActions = UIStackView()
+    /// Connects the robot's ESP32 board to this device, which then becomes the robot's brain.
+    private lazy var boardButton = embeddedButton("Bluetooth", image: "cpu", action: #selector(connectBoard))
     private let cameraStatusLabel = UILabel()
     private let invitationSubtitle = UILabel()
     private var codeWidth: NSLayoutConstraint?
@@ -205,7 +207,7 @@ final class RemotePairingViewController: UITableViewController, AVCaptureMetadat
         title.textAlignment = .center
         title.numberOfLines = 0
         let subtitle = invitationSubtitle
-        subtitle.text = "Scan this code from your robot's Settings."
+        subtitle.text = "Scan this code from the device on your robot, or connect to the robot's board over Bluetooth."
         subtitle.font = .systemFont(ofSize: 14)
         subtitle.textColor = UIColor.white.withAlphaComponent(0.65)
         subtitle.textAlignment = .center
@@ -236,6 +238,9 @@ final class RemotePairingViewController: UITableViewController, AVCaptureMetadat
         let scanButton = embeddedButton("Scan Robot", image: "qrcode.viewfinder", action: #selector(scan))
         pairingActions.translatesAutoresizingMaskIntoConstraints = false
         pairingActions.addArrangedSubview(scanButton)
+        pairingActions.addArrangedSubview(boardButton)
+        pairingActions.spacing = 10
+        NotificationCenter.default.addObserver(self, selector: #selector(boardChanged), name: .esp32ConnectionChanged, object: nil)
         let content = UIStackView(arrangedSubviews: [title, subtitle, codeFrame, alternativeLabel, pairingActions, statusLabel])
         content.translatesAutoresizingMaskIntoConstraints = false
         content.axis = .vertical
@@ -295,6 +300,20 @@ final class RemotePairingViewController: UITableViewController, AVCaptureMetadat
             scannerControls.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -16)
         ])
         updateEmbeddedMode()
+    }
+
+    @objc private func connectBoard() {
+        ESP32BLEManager.shared.toggleConnection()
+    }
+
+    @objc private func boardChanged() {
+        let ble = ESP32BLEManager.shared
+        let idle = ble.connectionState == .disconnected
+        boardButton.configuration?.title = idle ? "Bluetooth" : ble.connectionState.displayText
+        boardButton.configuration?.showsActivityIndicator = !idle && ble.connectionState != .connected
+        boardButton.accessibilityHint = idle ? nil : "Cancels connecting to the board"
+        statusLabel.text = idle ? ble.connectProblem : nil
+        statusLabel.isHidden = statusLabel.text == nil
     }
 
     private func addCodeSpinner() {
@@ -486,7 +505,7 @@ final class RemotePairingViewController: UITableViewController, AVCaptureMetadat
     func checkEmbeddedLayout() {
         view.layoutIfNeeded()
         precondition(!invitationContent.isHidden && !pairingActions.isHidden)
-        precondition(pairingActions.arrangedSubviews.count == 1)
+        precondition(pairingActions.arrangedSubviews.count == 2)
         precondition(statusLabel.isHidden && statusLabel.text == nil)
         precondition(cameraSurface.isHidden && scannerControls.isHidden)
         let actionsFrame = pairingActions.convert(pairingActions.bounds, to: invitationContent)
@@ -638,7 +657,7 @@ final class RemotePairingViewController: UITableViewController, AVCaptureMetadat
         } else {
             let peer = peers[indexPath.row]
             cell.textLabel?.text = peer.name
-            cell.detailTextLabel?.text = "\(peer.role.rawValue.capitalized)  \(peer.id.prefix(12))"
+            cell.detailTextLabel?.text = String(peer.id.prefix(12))
             cell.accessoryType = peer.id == transport.connectedPeer?.id ? .checkmark : .none
             let remove = UIButton(type: .system)
             remove.setImage(UIImage(systemName: "trash"), for: .normal)
@@ -659,7 +678,7 @@ final class RemotePairingViewController: UITableViewController, AVCaptureMetadat
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
         if indexPath.section == 0 { transport.disconnect(byUser: true) }
-        else if transport.role == .controller, peers[indexPath.row].role == .robot {
+        else if transport.role == .controller {
             transport.connectToPeer(peers[indexPath.row].id)
         }
     }

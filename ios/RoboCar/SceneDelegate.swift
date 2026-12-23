@@ -10,7 +10,7 @@ import UIKit
 class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     var window: UIWindow?
-    private var currentRole: RoboCarAppRole?
+    private var modes: ModeViewController?
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
         guard let windowScene = (scene as? UIWindowScene) else { return }
@@ -24,7 +24,6 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         #endif
         
         window = UIWindow(windowScene: windowScene)
-        NotificationCenter.default.addObserver(self, selector: #selector(handleAppRoleSwitchRequested(_:)), name: .appRoleSwitchRequested, object: nil)
         installInitialRootViewController()
         window?.makeKeyAndVisible()
         importRobotDocuments(connectionOptions.urlContexts)
@@ -81,45 +80,17 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             return
         }
         #endif
-        if let rawRole = UserDefaults.standard.string(forKey: RoboCarAppRole.userDefaultsKey),
-           let role = RoboCarAppRole(rawValue: rawRole) {
-            setRoot(for: role)
-            return
-        }
-
-        let selection = RoleSelectionViewController()
-        selection.onRoleSelected = { [weak self] role in
-            UserDefaults.standard.set(role.rawValue, forKey: RoboCarAppRole.userDefaultsKey)
-            self?.setRoot(for: role)
-        }
-        window?.rootViewController = selection
-    }
-
-    private func setRoot(for role: RoboCarAppRole) {
-        #if targetEnvironment(macCatalyst)
-        if let session = window?.windowScene?.session {
-            PanelWindows.shared.closeAll(ownerID: session.persistentIdentifier)
+        let root = ModeViewController()
+        modes = root
+        window?.rootViewController = root
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--mode-checks") {
+            Task {
+                do { try await root.runModeChecks(); exit(0) }
+                catch { print("FAIL: mode checks: \(error)"); exit(1) }
+            }
         }
         #endif
-        if currentRole == .robot || role == .controller {
-            RemoteControlHostService.shared.stop()
-        }
-        RemoteControlIrohSession.shared.stop()
-        TelemetryService.shared.stop(reason: "mode_switch")
-        currentRole = role
-        switch role {
-        case .robot:
-            window?.rootViewController = LiDARViewController()
-        case .controller:
-            window?.rootViewController = RemoteControlViewController()
-        }
-    }
-
-    @objc private func handleAppRoleSwitchRequested(_ notification: Notification) {
-        guard let rawRole = notification.userInfo?["role"] as? String,
-              let role = RoboCarAppRole(rawValue: rawRole) else { return }
-        UserDefaults.standard.set(role.rawValue, forKey: RoboCarAppRole.userDefaultsKey)
-        setRoot(for: role)
     }
 
     func sceneDidDisconnect(_ scene: UIScene) {
@@ -133,9 +104,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
 
     func sceneDidBecomeActive(_ scene: UIScene) {
-        guard currentRole == .controller,
-              let controller = window?.rootViewController as? RemoteControlViewController else { return }
-        controller.resumeRemoteConnection()
+        modes?.sceneBecameActive()
     }
 
     func sceneWillResignActive(_ scene: UIScene) {
@@ -144,25 +113,13 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
 
     func sceneWillEnterForeground(_ scene: UIScene) {
-        guard currentRole == .robot else { return }
-        // Auto-connect BLE if not already connected
-        ESP32BLEManager.shared.autoConnect()
-        // Resume voice listening if it was on
-        VoiceAssistantManager.shared.resumeIfEnabled()
-        RemoteControlHostService.shared.start()
+        modes?.sceneWillEnterForeground()
     }
 
     func sceneDidEnterBackground(_ scene: UIScene) {
         #if targetEnvironment(macCatalyst)
         if PanelWindows.shared.hasForegroundPanels(ownerID: scene.session.persistentIdentifier) { return }
         #endif
-        // Stop telemetry when app backgrounds
-        TelemetryService.shared.stop(reason: "background")
-        RemoteControlIrohSession.shared.stop()
-        guard currentRole == .robot else { return }
-        RemoteControlHostService.shared.stop()
+        modes?.sceneEnteredBackground()
     }
-
-
 }
-

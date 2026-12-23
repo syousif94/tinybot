@@ -7,7 +7,7 @@ import UIKit
 import Speech
 import AVFoundation
 
-final class RemoteControlViewController: PanelViewController {
+final class RemoteControlViewController: PanelViewController, DeviceModeScreen {
     private let client = RemoteControlClientService()
     private let remoteGrid = OccupancyGrid(cellSize: 0.05, gridRadius: 500)
     private let keyboardDriveState = KeyboardDriveState()
@@ -30,6 +30,8 @@ final class RemoteControlViewController: PanelViewController {
     private var joystickTimer: Timer?
     private var showingMesh = false
     private var navigationState = "idle"
+    /// False while the device is the brain and this screen waits offscreen.
+    private var isCurrentMode = true
     private let runButton = UIButton(type: .system)
     private let pauseButton = UIButton(type: .system)
     private let clearButton = UIButton(type: .system)
@@ -127,12 +129,28 @@ final class RemoteControlViewController: PanelViewController {
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         videoPairingController.setPairingActive(false)
-        if presentedViewController != nil { stopKeyboardDriveIfNeeded(); return }
+        stopKeyboardDriveIfNeeded()
+    }
+
+    // MARK: - Mode
+
+    func enterMode() {
+        isCurrentMode = true
+        resumeRemoteConnection()
+        updateConnectionUI()
+    }
+
+    func leaveMode() {
+        isCurrentMode = false
+        videoPairingController.setPairingActive(false)
         stopVideoWatchdog()
         stopKeyboardDriveIfNeeded()
         stopSpeechRecognition()
         if let activeCommandID { client.sendStopNLCommand(commandID: activeCommandID) }
         client.disconnect()
+        #if !targetEnvironment(macCatalyst)
+        if chatPanel.presentingViewController != nil { chatPanel.presentingViewController?.dismiss(animated: true) }
+        #endif
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -436,7 +454,7 @@ final class RemoteControlViewController: PanelViewController {
 
     private func setupNetworking() {
         client.onStatusChanged = { [weak self] _ in
-            self?.discoveredHosts = RemoteControlIrohSession.shared.store?.peers.filter { $0.role == .robot } ?? []
+            self?.discoveredHosts = RemoteControlIrohSession.shared.store?.peers ?? []
             self?.settingsViewController?.updateDiscoveredHosts(self?.discoveredHosts ?? [])
             self?.updateConnectionUI()
         }
@@ -464,6 +482,8 @@ final class RemoteControlViewController: PanelViewController {
             self.updateConnectionUI()
             self.servoDataControllers.forEach { $0.setConnected(true) }
             self.modelPanel?.motors.connectionChanged()
+            // Driving another robot now, so don't take over as the brain if this device's own board comes back.
+            ESP32BLEManager.shared.cancelReconnect()
         }
         client.onDisconnected = { [weak self] in
             self?.resetRemoteMap()
@@ -503,7 +523,7 @@ final class RemoteControlViewController: PanelViewController {
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("--controller-checks") { return }
         #endif
-        videoPairingController.setPairingActive(!isConnected && !pairingSuspendedForSettings && view.window != nil && presentedViewController == nil)
+        videoPairingController.setPairingActive(isCurrentMode && !isConnected && !pairingSuspendedForSettings && view.window != nil && presentedViewController == nil)
     }
 
     private func resetRemoteMap() {
@@ -707,31 +727,20 @@ final class RemoteControlViewController: PanelViewController {
         stopKeyboardDriveIfNeeded()
         pairingSuspendedForSettings = true
         videoPairingController.setPairingActive(false)
+        SettingsPanelViewController.open(makeSettings(), from: self)
+    }
+
+    func makeSettings() -> ModeSettings {
         #if targetEnvironment(macCatalyst)
-        guard let scene = view.window?.windowScene else { return }
-        PanelWindows.shared.open(.settings, from: scene) {
-            let settings = RemoteControlSettingsViewController(client: client, discoveredHosts: discoveredHosts, mode: .settings)
-            configurePairingHandoff(settings)
-            settingsViewController = settings
-            settings.seedServoData(ids: remoteServoIDs, positions: remoteServoPositions, states: remoteServoStates, axisStatuses: remoteServoAxisStatuses)
-            return settings
-        }
+        let settings = RemoteControlSettingsViewController(client: client, discoveredHosts: discoveredHosts, mode: .settings)
         #else
         let settings = RemoteControlSettingsViewController(client: client, discoveredHosts: discoveredHosts)
+        #endif
         configurePairingHandoff(settings)
         settingsViewController = settings
-        settings.preferredContentSize = CGSize(width: 620, height: 760)
-        settings.modalPresentationStyle = .pageSheet
-        PanelPresentation.prepare(settings)
-        present(settings, animated: true)
-        settings.seedServoData(
-            ids: remoteServoIDs,
-            positions: remoteServoPositions,
-            states: remoteServoStates,
-            axisStatuses: remoteServoAxisStatuses
-        )
+        settings.seedServoData(ids: remoteServoIDs, positions: remoteServoPositions, states: remoteServoStates, axisStatuses: remoteServoAxisStatuses)
         settings.setConnected(client.isConnected)
-        #endif
+        return settings
     }
 
     private func configurePairingHandoff(_ settings: RemoteControlSettingsViewController) {
@@ -837,14 +846,23 @@ final class RemoteControlViewController: PanelViewController {
     }
 
     private func makeModelPanel() -> RobotModelViewController {
+        let panel = RobotModelViewController(motors: makeModelMotors())
+        modelPanel = panel
+        return panel
+    }
+
+    func attach(_ editor: RobotModelViewController) {
+        modelPanel = editor
+        editor.use(makeModelMotors())
+    }
+
+    private func makeModelMotors() -> RobotRigMotorController {
         let motors = RobotRigMotorController(commander: RemoteServoCommander(client: client),
             connectionAvailable: { [weak client] in client?.isConnected == true },
             robotIdentity: { RemoteControlIrohSession.shared.connectedPeer.map { "iroh:\($0.id)" } },
             connectionIdentity: { RemoteControlIrohSession.shared.sessionID.uuidString })
         motors.updateIDs(remoteServoIDs)
-        let panel = RobotModelViewController(motors: motors)
-        modelPanel = panel
-        return panel
+        return motors
     }
 
     private func handleKeyboardDrive(_ vector: KeyboardDriveVector?) -> Bool {

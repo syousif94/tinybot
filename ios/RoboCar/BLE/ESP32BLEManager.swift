@@ -14,6 +14,8 @@ enum ESP32ConnectionState {
     case scanning
     case connecting
     case connected
+    /// The link to the user's board dropped; waiting for that board to come back.
+    case reconnecting
     
     var displayText: String {
         switch self {
@@ -21,6 +23,7 @@ enum ESP32ConnectionState {
         case .scanning:     return "Scanning…"
         case .connecting:   return "Connecting…"
         case .connected:    return "Connected"
+        case .reconnecting: return "Reconnecting…"
         }
     }
     
@@ -28,7 +31,7 @@ enum ESP32ConnectionState {
         switch self {
         case .disconnected: return (1.0, 0.3, 0.3)
         case .scanning:     return (1.0, 0.8, 0.2)
-        case .connecting:   return (1.0, 0.8, 0.2)
+        case .connecting, .reconnecting: return (1.0, 0.8, 0.2)
         case .connected:    return (0.2, 0.9, 0.4)
         }
     }
@@ -89,6 +92,12 @@ struct ServoAxisStatus {
     var fullTurns: Int32 { cumulativeTicks / 4096 }
 }
 
+extension Notification.Name {
+    /// The Bluetooth link to the ESP32 board changed state.
+    static let esp32ConnectionChanged = Notification.Name("esp32ConnectionChanged")
+    static let esp32BatteryChanged = Notification.Name("esp32BatteryChanged")
+}
+
 /// Manages the BLE connection to the ESP32 Motor controller
 class ESP32BLEManager: NSObject {
     
@@ -115,18 +124,35 @@ class ESP32BLEManager: NSObject {
     
     private(set) var connectionState: ESP32ConnectionState = .disconnected {
         didSet {
+            guard connectionState != oldValue else { return }
             connectionGeneration = UUID()
-            onStateChanged?(connectionState)
+            NotificationCenter.default.post(name: .esp32ConnectionChanged, object: self)
         }
     }
     private(set) var connectionGeneration = UUID()
     var connectedPeripheralID: String? { connectionState == .connected ? peripheral?.identifier.uuidString : nil }
     
-    /// Callback when connection state changes
-    var onStateChanged: ((ESP32ConnectionState) -> Void)?
-    
-    /// Callback when battery data updates (percentage 0-100, voltage in volts)
-    var onBatteryUpdated: ((UInt8, Double) -> Void)?
+    /// Whether the user connected a board and has not disconnected it since. That board is reconnected without asking.
+    private(set) var remembersBoard: Bool {
+        get { UserDefaults.standard.bool(forKey: "ESP32.remembersBoard") }
+        set { UserDefaults.standard.set(newValue, forKey: "ESP32.remembersBoard") }
+    }
+    /// Why the last attempt to connect a board failed, for display.
+    private(set) var connectProblem: String?
+
+    private static func problem(for state: CBManagerState) -> String? {
+        switch state {
+        case .poweredOff: "Bluetooth is off."
+        case .unauthorized: "Allow Bluetooth for TinyBot in Settings to connect a board."
+        case .unsupported: "Bluetooth isn't available on this device."
+        default: nil
+        }
+    }
+
+    private var boardID: UUID? {
+        get { UserDefaults.standard.string(forKey: "ESP32.boardID").flatMap(UUID.init) }
+        set { UserDefaults.standard.set(newValue?.uuidString, forKey: "ESP32.boardID") }
+    }
 
     /// Callback when ST3215 servo IDs are discovered
     var onServoListUpdated: (([UInt8]) -> Void)?
@@ -148,12 +174,24 @@ class ESP32BLEManager: NSObject {
     /// Latest battery voltage in volts
     private(set) var batteryVoltage: Double = 0.0
     
+    private static let cachedBatteryPercentKey = "cachedBatteryPercent"
+    private static let cachedBatteryVoltageKey = "cachedBatteryVoltage"
+
+    /// The battery now, or its last reading while disconnected.
+    var lastBattery: (percent: Int, volts: Double)? {
+        let connected = connectionState == .connected
+        let percent = connected && batteryPercentage > 0 ? Int(batteryPercentage) : UserDefaults.standard.integer(forKey: Self.cachedBatteryPercentKey)
+        let volts = connected && batteryVoltage > 0 ? batteryVoltage : UserDefaults.standard.double(forKey: Self.cachedBatteryVoltageKey)
+        return percent > 0 ? (percent, volts) : nil
+    }
+
     /// Discovered peripheral name (for display)
     private(set) var peripheralName: String?
     
     // MARK: - BLE objects
     
-    private var centralManager: CBCentralManager!
+    /// Created on first use, because creating it asks for Bluetooth permission.
+    private var centralManager: CBCentralManager?
     private var peripheral: CBPeripheral?
     
     private var motorsChar: CBCharacteristic?
@@ -208,7 +246,18 @@ class ESP32BLEManager: NSObject {
     
     private override init() {
         super.init()
-        centralManager = CBCentralManager(delegate: self, queue: nil)
+        // Devices set up as the brain before the mode followed the board keep reconnecting to it.
+        if let role = UserDefaults.standard.string(forKey: "robocarAppRole") {
+            if role == "robot" { remembersBoard = true }
+            UserDefaults.standard.removeObject(forKey: "robocarAppRole")
+        }
+    }
+
+    private func central() -> CBCentralManager {
+        if let centralManager { return centralManager }
+        let created = CBCentralManager(delegate: self, queue: nil)
+        centralManager = created
+        return created
     }
     
     // MARK: - Public API
@@ -216,6 +265,12 @@ class ESP32BLEManager: NSObject {
     /// Start scanning for the ESP32
     func startScanning() {
         guard connectionState == .disconnected else { return }
+        let centralManager = central()
+        connectProblem = Self.problem(for: centralManager.state)
+        if connectProblem != nil {
+            NotificationCenter.default.post(name: .esp32ConnectionChanged, object: self)
+            return
+        }
         
         if centralManager.state != .poweredOn {
             // BLE not ready yet — queue the scan for when it becomes ready
@@ -235,6 +290,7 @@ class ESP32BLEManager: NSObject {
         scanTimer?.invalidate()
         scanTimer = Timer.scheduledTimer(withTimeInterval: 15, repeats: false) { [weak self] _ in
             guard let self, self.connectionState == .scanning else { return }
+            self.connectProblem = "No board found. Check that it is on and nearby."
             self.stopScanning()
         }
     }
@@ -280,30 +336,61 @@ class ESP32BLEManager: NSObject {
         scanTimer?.invalidate()
         scanTimer = nil
         pendingScan = false
-        centralManager.stopScan()
+        centralManager?.stopScan()
         if connectionState == .scanning {
             print("[BLE] Scan stopped / timed out")
             connectionState = .disconnected
         }
     }
     
-    /// Disconnect from the peripheral
+    /// Disconnect at the user's request, and forget the board so it is not reconnected.
     func disconnect() {
+        remembersBoard = false
+        boardID = nil
+        dropLink()
+    }
+
+    private func dropLink() {
         scanTimer?.invalidate()
         scanTimer = nil
         pendingScan = false
+        centralManager?.stopScan()
         if let p = peripheral {
-            centralManager.cancelPeripheralConnection(p)
+            centralManager?.cancelPeripheralConnection(p)
         }
         clearCharacteristics()
         peripheral = nil
         connectionState = .disconnected
     }
-    
-    /// Auto-connect: start scanning if disconnected (no-op if already connected/scanning)
+
+    /// Looks for the board the user last connected, if any. Never starts a first connection.
     func autoConnect() {
-        guard connectionState == .disconnected else { return }
-        startScanning()
+        guard connectionState == .disconnected, remembersBoard else { return }
+        beginReconnect()
+    }
+
+    /// Stops waiting for the board without forgetting it.
+    func cancelReconnect() {
+        guard connectionState == .reconnecting else { return }
+        dropLink()
+    }
+
+    /// Waits for the remembered board for as long as it takes; Bluetooth connects as soon as it is in range.
+    private func beginReconnect() {
+        guard remembersBoard else {
+            connectionState = .disconnected
+            return
+        }
+        let central = central()
+        connectionState = .reconnecting
+        guard central.state == .poweredOn else { return }  // Resumes in centralManagerDidUpdateState.
+        if let boardID, let board = central.retrievePeripherals(withIdentifiers: [boardID]).first {
+            peripheral = board
+            peripheralName = board.name ?? peripheralName
+            central.connect(board, options: nil)
+        } else {
+            central.scanForPeripherals(withServices: [Self.serviceUUID], options: nil)
+        }
     }
     
     /// Toggle connection: scan if disconnected, disconnect if connected
@@ -311,7 +398,7 @@ class ESP32BLEManager: NSObject {
         switch connectionState {
         case .disconnected:
             startScanning()
-        case .scanning, .connecting:
+        case .scanning, .connecting, .reconnecting:
             disconnect()
         case .connected:
             disconnect()
@@ -764,19 +851,29 @@ extension ESP32BLEManager: CBCentralManagerDelegate {
     
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
         print("[BLE] Central manager state: \(central.state.rawValue) (\(central.state.debugName))")
+        connectProblem = Self.problem(for: central.state)
         switch central.state {
         case .poweredOn:
             if pendingScan {
                 pendingScan = false
                 connectionState = .disconnected  // reset so startScanning guard passes
                 startScanning()
+            } else if connectionState == .reconnecting {
+                beginReconnect()
             }
         case .unauthorized:
             print("[BLE] Bluetooth unauthorized — check Info.plist for NSBluetoothAlwaysUsageDescription")
-            pendingScan = false
-            connectionState = .disconnected
+            dropLink()
         default:
-            disconnect()
+            // Bluetooth is off or restarting. A connected board comes back once it is on again.
+            let resumes = central.state != .unsupported && (connectionState == .connected || connectionState == .reconnecting)
+            if resumes {
+                clearCharacteristics()
+                peripheral = nil
+                beginReconnect()
+            } else {
+                dropLink()
+            }
         }
     }
     
@@ -790,7 +887,7 @@ extension ESP32BLEManager: CBCentralManagerDelegate {
         print("[BLE] ✅ Found \"\(name)\" RSSI: \(RSSI)")
         self.peripheral = peripheral
         self.peripheralName = name
-        centralManager.stopScan()
+        central.stopScan()
         scanTimer?.invalidate()
         scanTimer = nil
         connectionState = .connecting
@@ -799,21 +896,28 @@ extension ESP32BLEManager: CBCentralManagerDelegate {
     
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
         print("[BLE] Connected to \(peripheral.name ?? "unknown")")
+        connectionState = .connecting
         peripheral.delegate = self
         peripheral.discoverServices([Self.serviceUUID])
     }
     
     func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
         print("[BLE] Failed to connect: \(error?.localizedDescription ?? "unknown error")")
-        self.peripheral = nil
-        connectionState = .disconnected
+        guard peripheral === self.peripheral else { return }
+        connectProblem = "Could not connect to the board."
+        lostLink()
     }
     
     func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
         print("[BLE] Disconnected: \(error?.localizedDescription ?? "clean")")
+        guard peripheral === self.peripheral else { return }  // Already handled in dropLink.
+        lostLink()
+    }
+
+    private func lostLink() {
         clearCharacteristics()
-        self.peripheral = nil
-        connectionState = .disconnected
+        peripheral = nil
+        beginReconnect()
     }
 }
 
@@ -824,13 +928,13 @@ extension ESP32BLEManager: CBPeripheralDelegate {
     func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
         if let error = error {
             print("[BLE] Service discovery error: \(error.localizedDescription)")
-            disconnect()
+            dropLink()
             return
         }
         print("[BLE] Discovered services: \(peripheral.services?.map { $0.uuid.uuidString } ?? [])")
         guard let service = peripheral.services?.first(where: { $0.uuid == Self.serviceUUID }) else {
             print("[BLE] Target service not found, disconnecting")
-            disconnect()
+            dropLink()
             return
         }
         peripheral.discoverCharacteristics(nil, for: service)
@@ -841,7 +945,7 @@ extension ESP32BLEManager: CBPeripheralDelegate {
                     error: Error?) {
         if let error = error {
             print("[BLE] Characteristic discovery error: \(error.localizedDescription)")
-            disconnect()
+            dropLink()
             return
         }
         print("[BLE] Discovered characteristics: \(service.characteristics?.map { $0.uuid.uuidString } ?? [])")
@@ -877,6 +981,9 @@ extension ESP32BLEManager: CBPeripheralDelegate {
         if batteryChar != nil {
             startBatteryPolling()
         }
+        connectProblem = nil
+        remembersBoard = true
+        boardID = peripheral.identifier
         connectionState = .connected
     }
     
@@ -906,7 +1013,11 @@ extension ESP32BLEManager: CBPeripheralDelegate {
                 batteryPercentage = pct
                 batteryVoltage = volts
                 print("[BLE] Battery: \(pct)% \(volts)V")
-                onBatteryUpdated?(pct, volts)
+                if pct > 0 || volts > 0 {
+                    UserDefaults.standard.set(Int(pct), forKey: Self.cachedBatteryPercentKey)
+                    UserDefaults.standard.set(volts, forKey: Self.cachedBatteryVoltageKey)
+                }
+                NotificationCenter.default.post(name: .esp32BatteryChanged, object: self)
             }
         case Self.stListUUID:
             let ids = data.prefix(16).filter { $0 != 0 }
@@ -959,6 +1070,13 @@ extension ESP32BLEManager: CBPeripheralDelegate {
         }
     }
 }
+
+#if DEBUG
+extension ESP32BLEManager {
+    /// Stands in for a board in the mode checks, which run without Bluetooth.
+    func simulate(_ state: ESP32ConnectionState) { connectionState = state }
+}
+#endif
 
 // MARK: - CBManagerState debug helper
 
