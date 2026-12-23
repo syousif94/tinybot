@@ -71,7 +71,25 @@ final class RemotePairingViewController: UITableViewController, AVCaptureMetadat
     private let scannerControls = UIStackView()
     private let pairingActions = UIStackView()
     /// Connects the robot's ESP32 board to this device, which then becomes the robot's brain.
-    private lazy var boardButton = embeddedButton("Bluetooth", image: "cpu", action: #selector(connectBoard))
+    private lazy var boardButton: UIButton = {
+        let button = embeddedButton("Pair", image: nil, action: #selector(connectBoard))
+        button.configuration?.image = Self.bluetoothIcon
+        button.accessibilityLabel = "Pair over Bluetooth"
+        return button
+    }()
+
+    /// The Bluetooth rune, which SF Symbols doesn't include.
+    private static let bluetoothIcon = UIGraphicsImageRenderer(size: CGSize(width: 13, height: 20)).image { _ in
+        let rune = UIBezierPath()
+        rune.move(to: CGPoint(x: 1.5, y: 5.5))
+        for point in [CGPoint(x: 11, y: 14.5), CGPoint(x: 6.25, y: 19), CGPoint(x: 6.25, y: 1), CGPoint(x: 11, y: 5.5), CGPoint(x: 1.5, y: 14.5)] {
+            rune.addLine(to: point)
+        }
+        rune.lineWidth = 1.7
+        rune.lineCapStyle = .round
+        rune.lineJoinStyle = .round
+        rune.stroke()
+    }.withRenderingMode(.alwaysTemplate)
     private let cameraStatusLabel = UILabel()
     private let invitationSubtitle = UILabel()
     private var codeWidth: NSLayoutConstraint?
@@ -235,7 +253,7 @@ final class RemotePairingViewController: UITableViewController, AVCaptureMetadat
         alternativeLabel.font = .systemFont(ofSize: 14)
         alternativeLabel.textColor = UIColor.white.withAlphaComponent(0.6)
         alternativeLabel.textAlignment = .center
-        let scanButton = embeddedButton("Scan Robot", image: "qrcode.viewfinder", action: #selector(scan))
+        let scanButton = embeddedButton("Scan", image: "qrcode.viewfinder", action: #selector(scan))
         pairingActions.translatesAutoresizingMaskIntoConstraints = false
         pairingActions.addArrangedSubview(scanButton)
         pairingActions.addArrangedSubview(boardButton)
@@ -309,7 +327,8 @@ final class RemotePairingViewController: UITableViewController, AVCaptureMetadat
     @objc private func boardChanged() {
         let ble = ESP32BLEManager.shared
         let idle = ble.connectionState == .disconnected
-        boardButton.configuration?.title = idle ? "Bluetooth" : ble.connectionState.displayText
+        boardButton.configuration?.title = idle ? "Pair" : ble.connectionState.displayText
+        boardButton.accessibilityLabel = idle ? "Pair over Bluetooth" : ble.connectionState.displayText
         boardButton.configuration?.showsActivityIndicator = !idle && ble.connectionState != .connected
         boardButton.accessibilityHint = idle ? nil : "Cancels connecting to the board"
         statusLabel.text = idle ? ble.connectProblem : nil
@@ -327,11 +346,11 @@ final class RemotePairingViewController: UITableViewController, AVCaptureMetadat
         ])
     }
 
-    private func embeddedButton(_ title: String?, image: String, action: Selector) -> UIButton {
+    private func embeddedButton(_ title: String?, image: String?, action: Selector) -> UIButton {
         let button = UIButton(type: .system)
         var configuration = UIButton.Configuration.filled()
         configuration.title = title
-        configuration.image = UIImage(systemName: image)
+        configuration.image = image.flatMap { UIImage(systemName: $0) }
         configuration.imagePadding = 8
         configuration.baseBackgroundColor = UIColor(white: 0.18, alpha: 1)
         configuration.baseForegroundColor = .white
@@ -510,7 +529,7 @@ final class RemotePairingViewController: UITableViewController, AVCaptureMetadat
         precondition(cameraSurface.isHidden && scannerControls.isHidden)
         let actionsFrame = pairingActions.convert(pairingActions.bounds, to: invitationContent)
         precondition(invitationContent.bounds.contains(actionsFrame))
-        precondition((pairingActions.arrangedSubviews.first as? UIButton)?.configuration?.title == "Scan Robot")
+        precondition((pairingActions.arrangedSubviews.first as? UIButton)?.configuration?.title == "Scan")
         precondition(invitationContent.bounds.height > 0)
         precondition(imageView.bounds.width >= 152 && imageView.bounds.height >= 152)
         precondition(imageView.frame.minX == 4 && imageView.frame.minY == 4)
