@@ -43,6 +43,8 @@ Without a Stripe key the cart asks for an email address instead and saves the or
 | File | What it is |
 | --- | --- |
 | `index.html` | All markup and copy. Edit text and prices here |
+
+A `tinybot/NAME` that isn't set in Flare uses `NAME`, so `RESEND_API_KEY` and `STRIPE_SECRET_KEY` added once serve every project; add the `tinybot/` one to give TinyBot its own (such as a restricted Stripe key).
 | `css/site.css` | Hover, focus and theme-variable rules. Most styling is inline in `index.html` |
 | `js/runtime.js` | Small binding layer: `{{ value }}` holes, `onClick`, `<sc-if>`, `<sc-for>` |
 | `js/app.js` | Scroll-driven scenes, pointer and keyboard input, colours, thumbnails, UI state (`renderVals`) |
