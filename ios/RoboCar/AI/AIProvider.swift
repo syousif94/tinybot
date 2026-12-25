@@ -14,7 +14,7 @@ enum AIProviderKind: String, Codable, CaseIterable {
     var title: String {
         switch self {
         case .onDevice: return "On-Device"
-        case .aiProxy: return "AI Proxy"
+        case .aiProxy: return "Intelligram"
         case .openRouter: return "OpenRouter"
         case .anthropic: return "Claude"
         case .local: return "Local Server"
@@ -34,7 +34,7 @@ enum AIProviderKind: String, Codable, CaseIterable {
 /// The controller sends it with the command; the robot uses it for that command and never stores it.
 struct AIModelAccess: Codable, Equatable {
     enum Format: String, Codable {
-        /// OpenRouter's chat completions, which AI Proxy speaks too.
+        /// OpenRouter's chat completions, which Intelligram speaks too.
         case openAI
         /// Anthropic's Messages API.
         case anthropic
@@ -60,7 +60,7 @@ struct AIModelAccess: Codable, Equatable {
         return url.scheme == "http" && Self.isLocalHost(host) ? url : nil
     }
 
-    /// The provider's own list of models. The key is sent only when there is one: OpenRouter's and AI Proxy's lists are public.
+    /// The provider's own list of models. The key is sent only when there is one: OpenRouter's and Intelligram's lists are public.
     func modelsRequest() throws -> URLRequest {
         guard let url = url(format == .anthropic ? "/models?limit=1000" : "/models") else { throw AIModelError.badAddress(label) }
         var request = URLRequest(url: url)
@@ -214,7 +214,7 @@ enum AIModelError: LocalizedError, Equatable {
             switch status {
             case 401:
                 return label == AIProviderKind.aiProxy.title
-                    ? "AI Proxy signed this device out. Sign in again in Chat's AI settings."
+                    ? "Intelligram signed this device out. Sign in again in Chat's AI settings."
                     : "\(label) rejected the API key. Check it in Chat's AI settings."
             case 0:
                 return "\(label) didn't answer."

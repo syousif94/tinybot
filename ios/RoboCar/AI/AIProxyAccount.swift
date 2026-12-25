@@ -2,8 +2,8 @@
 //  AIProxyAccount.swift
 //  RoboCar
 //
-//  Signing in to AI Proxy, reading the account's status and showing its dashboard.
-//  The contract is aiproxy/docs/APP_INTEGRATION.md.
+//  Signing in to Intelligram, reading the account's status and showing its dashboard.
+//  The contract is intelligram/docs/APP_INTEGRATION.md.
 //
 
 import AuthenticationServices
@@ -33,7 +33,7 @@ enum AIProxyError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .signedOut: return "AI Proxy signed this device out."
+        case .signedOut: return "Intelligram signed this device out."
         case .failed(let message): return message
         }
     }
@@ -98,7 +98,7 @@ final class AIProxyAccount: NSObject, ASWebAuthenticationPresentationContextProv
         guard status == 200,
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let account = json["data"] as? [String: Any] else {
-            throw AIProxyError.failed("AI Proxy didn't answer (\(status)).")
+            throw AIProxyError.failed("Intelligram didn't answer (\(status)).")
         }
         return AIProxyStatus(email: account["email"] as? String ?? "",
                              usageToday: (account["usage_today"] as? NSNumber)?.doubleValue ?? 0,
@@ -121,7 +121,7 @@ final class AIProxyManageViewController: UIViewController {
         self.server = server
         self.key = key
         super.init(nibName: nil, bundle: nil)
-        title = "AI Proxy Account"
+        title = "Intelligram Account"
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }

@@ -62,7 +62,7 @@ final class AISettingsViewController: UITableViewController, UITextFieldDelegate
         view.endEditing(true)
     }
 
-    // MARK: - AI Proxy
+    // MARK: - Intelligram
 
     private func refreshProxyStatus() {
         statusTask?.cancel()
@@ -82,7 +82,7 @@ final class AISettingsViewController: UITableViewController, UITextFieldDelegate
                 self.proxyMessage = "You were signed out. Sign in again."
             } catch {
                 guard let self, !Task.isCancelled else { return }
-                self.proxyMessage = (error as? URLError) != nil ? "Couldn't reach AI Proxy." : error.localizedDescription
+                self.proxyMessage = (error as? URLError) != nil ? "Couldn't reach Intelligram." : error.localizedDescription
             }
             self?.tableView.reloadData()
         }
@@ -259,7 +259,7 @@ final class AISettingsViewController: UITableViewController, UITextFieldDelegate
         case .proxyServer:
             let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
             var content = cell.defaultContentConfiguration()
-            content.text = "AI Proxy Server"
+            content.text = "Intelligram Server"
             cell.contentConfiguration = content
             cell.selectionStyle = .none
             let control = UISegmentedControl(items: AIProxyServer.allCases.map(\.title))
@@ -312,7 +312,7 @@ final class AISettingsViewController: UITableViewController, UITextFieldDelegate
     private func menuTitle(_ kind: AIProviderKind) -> String {
         switch kind {
         case .onDevice: return "On-Device"
-        case .aiProxy: return "AI Proxy"
+        case .aiProxy: return "Intelligram"
         case .openRouter: return "OpenRouter Key"
         case .anthropic: return "Claude API Key"
         case .local: return "Local Server"

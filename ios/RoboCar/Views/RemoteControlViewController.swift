@@ -1059,7 +1059,7 @@ final class RemoteControlViewController: PanelViewController, DeviceModeScreen {
         configuration.image = UIImage(systemName: "sparkles")
         configuration.imagePadding = 6
         configuration.title = store.provider.title
-        if store.provider == .aiProxy, store.proxyServer == .test { configuration.title = "AI Proxy · TEST" }
+        if store.provider == .aiProxy, store.proxyServer == .test { configuration.title = "Intelligram · TEST" }
         configuration.baseForegroundColor = store.setupProblem == nil ? .white : .systemOrange
         configuration.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12)
         configuration.titleLineBreakMode = .byTruncatingTail

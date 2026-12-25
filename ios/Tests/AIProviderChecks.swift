@@ -76,13 +76,13 @@ struct AIProviderChecks {
         precondition(body(haikuRequest)["fallbacks"] == nil && haikuRequest.value(forHTTPHeaderField: "anthropic-beta") == nil)
         print("PASS: refusals and key errors leave the history untouched; fallbacks only where supported")
 
-        // OpenRouter and AI Proxy
-        let proxy = AIModelAccess(format: .openAI, baseURL: "https://aiproxy.sammyy.dev/api/v1", key: "sk-aip-test",
-                                  model: "anthropic/claude-opus-5.5", label: "AI Proxy")
+        // OpenRouter and Intelligram
+        let proxy = AIModelAccess(format: .openAI, baseURL: "https://intelligram.org/api/v1", key: "sk-aip-test",
+                                  model: "anthropic/claude-opus-5.5", label: "Intelligram")
         conversation = AINavigationConversation(access: proxy, system: "Navigate.", tools: tools)
         conversation.addUser(text: "Step 1", jpeg: jpeg)
         request = try conversation.request()
-        precondition(request.url?.absoluteString == "https://aiproxy.sammyy.dev/api/v1/chat/completions")
+        precondition(request.url?.absoluteString == "https://intelligram.org/api/v1/chat/completions")
         precondition(request.value(forHTTPHeaderField: "Authorization") == "Bearer sk-aip-test")
         precondition(request.value(forHTTPHeaderField: "x-api-key") == nil)
         sent = body(request)
@@ -108,13 +108,13 @@ struct AIProviderChecks {
             _ = try conversation.addReply(data(["error": ["message": "Daily limit reached", "code": "daily_limit"]]), status: 429)
             fatalError("429 was not reported")
         } catch let error as AIModelError {
-            precondition(error.errorDescription == "AI Proxy: Daily limit reached")
+            precondition(error.errorDescription == "Intelligram: Daily limit reached")
         }
         do {
             _ = try conversation.addReply(data(["error": ["message": "revoked"]]), status: 401)
             fatalError("401 was not reported")
         } catch let error as AIModelError {
-            precondition(error.errorDescription == "AI Proxy signed this device out. Sign in again in Chat's AI settings.")
+            precondition(error.errorDescription == "Intelligram signed this device out. Sign in again in Chat's AI settings.")
         }
         do {
             _ = try conversation.addReply(Data("<html>".utf8), status: 200)

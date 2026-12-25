@@ -3,7 +3,7 @@
 //  RoboCar
 //
 //  The controller's choice of model for Chat. Keys live in this device's Keychain;
-//  the provider, model names and AI Proxy email are ordinary preferences.
+//  the provider, model names and Intelligram email are ordinary preferences.
 //
 
 import Foundation
@@ -22,8 +22,8 @@ enum AIProxyServer: String, CaseIterable {
 
     var host: String {
         switch self {
-        case .live: return "https://aiproxy.sammyy.dev"
-        case .test: return "https://aiproxy-test.sammyy.dev"
+        case .live: return "https://intelligram.org"
+        case .test: return "https://dev.intelligram.org"
         }
     }
 
@@ -81,7 +81,7 @@ final class AISettingsStore {
 
     // MARK: - Keys
 
-    /// The saved key for a provider. AI Proxy keeps one per server, so switching servers doesn't sign out.
+    /// The saved key for a provider. Intelligram keeps one per server, so switching servers doesn't sign out.
     func key(for kind: AIProviderKind) -> String? {
         account(for: kind).flatMap(readKey)
     }
@@ -150,7 +150,7 @@ final class AISettingsStore {
     var setupProblem: String? {
         switch provider {
         case .onDevice: return nil
-        case .aiProxy: return key(for: .aiProxy) == nil ? "Sign in to AI Proxy in AI settings, or choose another model." : nil
+        case .aiProxy: return key(for: .aiProxy) == nil ? "Sign in to Intelligram in AI settings, or choose another model." : nil
         case .openRouter: return key(for: .openRouter) == nil ? "Add your OpenRouter key in AI settings, or choose another model." : nil
         case .anthropic: return key(for: .anthropic) == nil ? "Add your Claude API key in AI settings, or choose another model." : nil
         case .local:
