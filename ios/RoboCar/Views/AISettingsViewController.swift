@@ -158,7 +158,7 @@ final class AISettingsViewController: UITableViewController, UITextFieldDelegate
         case .address:
             return "The robot calls this address, so use the computer's network name or IP address, not localhost. In LM Studio, start the server and turn on Serve on Local Network. /v1 is added if you leave the path out."
         case .proxyAccount:
-            return proxyMessage ?? "Choose Intelligram to support TinyBot's development. Intelligram provides a single bill for every model across multiple apps. Log in with your email. Intelligram proxies your AI requests, so you get detailed logs and requests can complete in the background, unlike all the other API providers."
+            return proxyMessage ?? "• One bill for every model in multiple apps\n• Login with just your email\n• Requests can finish streaming in the background"
         case .key:
             if store.provider == .local { return "Only if your server asks for one." }
             let source = store.provider == .anthropic ? "platform.claude.com" : "openrouter.ai/keys"
