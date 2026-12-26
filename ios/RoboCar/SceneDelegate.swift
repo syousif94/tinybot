@@ -34,6 +34,8 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
 
     private func importRobotDocuments(_ contexts: Set<UIOpenURLContext>) {
+        // "Open TinyBot" in the sign-in email (tinybot://signin?code=…): the code goes on the clipboard.
+        for context in contexts { AIProxyAccount.receiveSignInCode(context.url) }
         for context in contexts where RobotModelArchive.isDocument(context.url) {
             do {
                 let revision = try RobotModelArchive.importFile(context.url, library: RobotModelStorage.library)

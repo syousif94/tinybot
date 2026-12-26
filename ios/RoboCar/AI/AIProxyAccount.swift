@@ -47,6 +47,24 @@ final class AIProxyAccount: NSObject, ASWebAuthenticationPresentationContextProv
     private var session: ASWebAuthenticationSession?
     private weak var anchor: UIWindow?
 
+    /// The code in `tinybot://signin?code=123456`, which the "Open TinyBot" button of the sign-in email opens.
+    /// Nil for anything else (the key comes back on `tinybot://aiproxy`, to the sign-in session only).
+    static func signInCode(_ url: URL) -> String? {
+        guard url.scheme?.lowercased() == callbackScheme, url.host?.lowercased() == "signin",
+              let code = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "code" })?.value,
+              code.count == 6, code.allSatisfy({ $0.isASCII && $0.isNumber }) else { return nil }
+        return code
+    }
+
+    /// The email's button brought TinyBot forward with the code. The sign-in page that asked for it is still
+    /// open and is the browser's, so the code can't be typed there from here: it goes on the clipboard to paste.
+    @discardableResult
+    static func receiveSignInCode(_ url: URL) -> Bool {
+        guard let code = signInCode(url) else { return false }
+        UIPasteboard.general.string = code
+        return true
+    }
+
     /// Opens the sign-in page and saves the key it hands back. Returns false if the user closed the page.
     func signIn(server: AIProxyServer, from window: UIWindow?) async throws -> Bool {
         let state = UUID().uuidString
@@ -78,7 +96,7 @@ final class AIProxyAccount: NSObject, ASWebAuthenticationPresentationContextProv
         guard let callback else { return false }
         let items = URLComponents(url: callback, resolvingAgainstBaseURL: false)?.queryItems ?? []
         func value(_ name: String) -> String? { items.first { $0.name == name }?.value }
-        guard value("state") == state, let key = value("key"), !key.isEmpty else {
+        guard callback.host?.lowercased() == "aiproxy", value("state") == state, let key = value("key"), !key.isEmpty else {
             throw AIProxyError.failed("The sign-in reply wasn't valid. Try again.")
         }
         let store = AISettingsStore.shared

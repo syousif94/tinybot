@@ -16,6 +16,11 @@
 		<key>LSHandlerRank</key><string>Owner</string>
 		<key>LSItemContentTypes</key><array><string>me.syousif.robocar.document</string></array>
 	</dict></array>
+	<key>CFBundleURLTypes</key>
+	<array><dict>
+		<key>CFBundleURLName</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+		<key>CFBundleURLSchemes</key><array><string>tinybot</string></array>
+	</dict></array>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsArbitraryLoads</key>
