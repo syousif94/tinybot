@@ -30,6 +30,35 @@ enum AIProviderKind: String, Codable, CaseIterable {
     }
 }
 
+/// The models Intelligram's admin recommends for navigation (`GET /apps/tinybot/models`).
+/// The first one the app can use is what an empty model field means; the rest lead the model list.
+enum AIRecommendedModels {
+    /// The `navigator` list in the admin's order, or nil when the reply can't be read.
+    static func navigator(from data: Data) -> [String]? {
+        let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        guard let slots = (json?["data"] as? [String: Any])?["models"] as? [String: Any],
+              let list = slots["navigator"] as? [Any] else { return nil }
+        var seen = Set<String>()
+        return list.compactMap { item -> String? in
+            guard let id = (item as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !id.isEmpty,
+                  seen.insert(id).inserted else { return nil }
+            return id
+        }
+    }
+
+    /// The first recommended model the server lists, or any first one while its list isn't known; else the built-in model.
+    static func defaultModel(recommended: [String], listed: [String]?, builtIn: String) -> String {
+        recommended.first { listed?.contains($0) ?? true } ?? builtIn
+    }
+
+    /// A model list with the recommended ones first, in the admin's order.
+    static func ordered(_ models: [AIModelInfo], recommended: [String]) -> [AIModelInfo] {
+        var seen = Set<String>()
+        let first = recommended.compactMap { id in seen.insert(id).inserted ? models.first { $0.id == id } : nil }
+        return first + models.filter { !seen.contains($0.id) }
+    }
+}
+
 /// What the robot needs to call a cloud model for one command.
 /// The controller sends it with the command; the robot uses it for that command and never stores it.
 struct AIModelAccess: Codable, Equatable {

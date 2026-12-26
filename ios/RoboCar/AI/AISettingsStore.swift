@@ -52,12 +52,53 @@ final class AISettingsStore {
     /// The model name the user typed for a provider, or that provider's default.
     func model(for kind: AIProviderKind) -> String {
         let saved = defaults.string(forKey: "ai.model.\(kind.rawValue)")?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return saved.isEmpty ? kind.defaultModel : saved
+        return saved.isEmpty ? defaultModel(for: kind) : saved
+    }
+
+    /// What an empty model field means: on Intelligram the admin's first usable model, otherwise the built-in one.
+    func defaultModel(for kind: AIProviderKind) -> String {
+        guard kind == .aiProxy else { return kind.defaultModel }
+        return AIRecommendedModels.defaultModel(recommended: recommendedModels,
+                                                listed: defaults.stringArray(forKey: "ai.proxy.listed.\(proxyServer.rawValue)"),
+                                                builtIn: kind.defaultModel)
+    }
+
+    /// The models the current Intelligram server's admin recommends, in their order, as last fetched.
+    var recommendedModels: [String] {
+        defaults.stringArray(forKey: "ai.proxy.recommended.\(proxyServer.rawValue)") ?? []
+    }
+
+    /// Asks the current Intelligram server for its recommended models and its model list, and keeps the answers per server.
+    /// A failed fetch changes nothing. Returns whether anything changed.
+    @discardableResult
+    func refreshRecommendedModels() async -> Bool {
+        let server = proxyServer
+        guard provider == .aiProxy, case .success(let access) = listingAccess(for: .aiProxy),
+              let listRequest = try? access.modelsRequest(),
+              let url = URL(string: "\(server.baseURL)/apps/\(AIProxyAccount.appID)/models") else { return false }
+        let request = URLRequest(url: url, timeoutInterval: 20)
+        async let recommendedReply = try? URLSession.shared.data(for: request)
+        async let listReply = try? URLSession.shared.data(for: listRequest)
+        var answers: [String: [String]] = [:]
+        if let (data, response) = await recommendedReply, (response as? HTTPURLResponse)?.statusCode == 200 {
+            answers["ai.proxy.recommended.\(server.rawValue)"] = AIRecommendedModels.navigator(from: data)
+        }
+        if let (data, response) = await listReply,
+           let models = try? access.models(from: data, status: (response as? HTTPURLResponse)?.statusCode ?? 0) {
+            answers["ai.proxy.listed.\(server.rawValue)"] = models.map(\.id)
+        }
+        var different = false
+        for (key, ids) in answers where defaults.stringArray(forKey: key) != ids {
+            defaults.set(ids, forKey: key)
+            different = true
+        }
+        if different { changed() }
+        return different
     }
 
     func setModel(_ model: String, for kind: AIProviderKind) {
         let trimmed = model.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.isEmpty || trimmed == kind.defaultModel {
+        if trimmed.isEmpty || trimmed == defaultModel(for: kind) {
             defaults.removeObject(forKey: "ai.model.\(kind.rawValue)")
         } else {
             defaults.set(trimmed, forKey: "ai.model.\(kind.rawValue)")

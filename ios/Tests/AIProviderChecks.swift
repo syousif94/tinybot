@@ -185,5 +185,25 @@ struct AIProviderChecks {
         let roundTrip = try JSONDecoder().decode(AIModelAccess.self, from: JSONEncoder().encode(claude))
         precondition(roundTrip == claude)
         print("PASS: only https addresses are called; access survives the remote protocol's JSON")
+
+        // Intelligram's recommended models
+        let builtIn = AIProviderKind.aiProxy.defaultModel
+        let recommended = AIRecommendedModels.navigator(from: data(["data": ["app": "tinybot", "models": [
+            "navigator": ["google/gemini-3-pro", " openai/gpt-5.5 ", "google/gemini-3-pro", "", 7]]]]))
+        precondition(recommended == ["google/gemini-3-pro", "openai/gpt-5.5"])
+        precondition(AIRecommendedModels.navigator(from: data(["data": ["app": "tinybot", "models": ["navigator": [String]()]]])) == [])
+        precondition(AIRecommendedModels.navigator(from: data(["data": ["app": "inky", "models": ["image": ["a/b"]]]])) == nil)
+        precondition(AIRecommendedModels.navigator(from: data(["error": ["message": "Unknown app"]])) == nil)
+        precondition(AIRecommendedModels.navigator(from: Data("<html>".utf8)) == nil)
+        precondition(AIRecommendedModels.defaultModel(recommended: [], listed: nil, builtIn: builtIn) == builtIn)
+        precondition(AIRecommendedModels.defaultModel(recommended: [], listed: ["a/b"], builtIn: builtIn) == builtIn)
+        precondition(AIRecommendedModels.defaultModel(recommended: ["a/b", "c/d"], listed: nil, builtIn: builtIn) == "a/b")
+        precondition(AIRecommendedModels.defaultModel(recommended: ["a/b", "c/d"], listed: ["c/d", "e/f"], builtIn: builtIn) == "c/d")
+        // The Test server lists nothing navigation can use, so its default stays the built-in one.
+        precondition(AIRecommendedModels.defaultModel(recommended: ["a/b"], listed: [], builtIn: builtIn) == builtIn)
+        let menu = ["a/b", "c/d", "e/f"].map { AIModelInfo(id: $0, name: $0, price: nil) }
+        precondition(AIRecommendedModels.ordered(menu, recommended: ["e/f", "x/y", "a/b", "e/f"]).map(\.id) == ["e/f", "a/b", "c/d"])
+        precondition(AIRecommendedModels.ordered(menu, recommended: []) == menu)
+        print("PASS: Intelligram's recommended models are read, the first usable one is the default and they lead the list")
     }
 }

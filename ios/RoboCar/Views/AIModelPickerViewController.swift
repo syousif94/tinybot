@@ -82,7 +82,8 @@ final class AIModelPickerViewController: UITableViewController, UISearchResultsU
                 let (data, response) = try await URLSession.shared.data(for: access.modelsRequest())
                 let found = try access.models(from: data, status: (response as? HTTPURLResponse)?.statusCode ?? 0)
                 guard let self, !Task.isCancelled else { return }
-                self.models = found
+                // Intelligram's recommended models lead the list.
+                self.models = AIRecommendedModels.ordered(found, recommended: self.kind == .aiProxy ? self.store.recommendedModels : [])
                 self.show(found.isEmpty ? .failed("\(access.label) lists no models that take images and tool calls.") : .loaded)
             } catch {
                 guard let self, !Task.isCancelled else { return }

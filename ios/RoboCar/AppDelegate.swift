@@ -16,6 +16,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         #if targetEnvironment(macCatalyst)
         MacUpdater.shared.start()
         #endif
+        Task { await AISettingsStore.shared.refreshRecommendedModels() }
         return true
     }
 

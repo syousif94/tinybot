@@ -21,6 +21,7 @@ final class AISettingsViewController: UITableViewController, UITextFieldDelegate
     private var proxyMessage: String?
     private var signingIn = false
     private var statusTask: Task<Void, Never>?
+    private var editingField = false
 
     private var sections: [Section] {
         switch store.provider {
@@ -65,6 +66,7 @@ final class AISettingsViewController: UITableViewController, UITextFieldDelegate
     // MARK: - Intelligram
 
     private func refreshProxyStatus() {
+        refreshRecommendedModels()
         statusTask?.cancel()
         proxyStatus = nil
         proxyMessage = nil
@@ -85,6 +87,14 @@ final class AISettingsViewController: UITableViewController, UITextFieldDelegate
                 self.proxyMessage = (error as? URLError) != nil ? "Couldn't reach Intelligram." : error.localizedDescription
             }
             self?.tableView.reloadData()
+        }
+    }
+
+    /// The admin's default model may have changed. A field being typed in is left alone; it shows the new default when next drawn.
+    private func refreshRecommendedModels() {
+        Task { [weak self] in
+            guard let self, await self.store.refreshRecommendedModels(), !self.editingField else { return }
+            self.tableView.reloadData()
         }
     }
 
@@ -165,7 +175,7 @@ final class AISettingsViewController: UITableViewController, UITextFieldDelegate
             return "Create a key at \(source). It is kept in this device's Keychain and sent to the robot with each command over the encrypted connection. The robot doesn't keep it."
         case .model:
             if store.provider == .local { return "Type the model's name as the server lists it, or choose it from the server's list. It must accept images and tool calls." }
-            return "Leave empty for \(store.provider.defaultModel), type a model's name, or choose from the provider's list."
+            return "Leave empty for \(store.defaultModel(for: store.provider)), type a model's name, or choose from the provider's list."
         case .proxyServer:
             return "Test uses Stripe's test mode and separate accounts."
         }
@@ -251,8 +261,8 @@ final class AISettingsViewController: UITableViewController, UITextFieldDelegate
         case .model:
             let kind = store.provider
             let model = store.model(for: kind)
-            let cell = fieldCell(tag: .model, text: model == kind.defaultModel ? nil : model,
-                                 placeholder: kind == .local ? "qwen/qwen3-vl-8b" : kind.defaultModel)
+            let cell = fieldCell(tag: .model, text: model == store.defaultModel(for: kind) ? nil : model,
+                                 placeholder: kind == .local ? "qwen/qwen3-vl-8b" : store.defaultModel(for: kind))
             (cell.contentView.subviews.first as? UITextField)?.accessibilityLabel = "Model name"
             return cell
 
@@ -376,7 +386,12 @@ final class AISettingsViewController: UITableViewController, UITextFieldDelegate
         return true
     }
 
+    func textFieldDidBeginEditing(_ textField: UITextField) {
+        editingField = true
+    }
+
     func textFieldDidEndEditing(_ textField: UITextField) {
+        editingField = false
         let kind = store.provider
         switch FieldTag(rawValue: textField.tag) {
         case .key:
