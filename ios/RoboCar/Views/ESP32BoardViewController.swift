@@ -71,11 +71,18 @@ final class ESP32BoardViewController: SettingsListController, UITextFieldDelegat
         let toggle = SettingsRow(title: toggleTitle, tint: !connected, destructive: connected) { [weak self] in
             self?.ble.toggleConnection()
         }
+        let waitingBrain = ModeViewController.current?.isBrainWithoutBoard == true
         let explanation = connected
             ? "This device is the robot's brain. Disconnect to use it as a controller."
+            : waitingBrain
+            ? "This device is the robot's brain. Connect the robot's board, or use this device as a controller for another robot."
             : "This device becomes the robot's brain while the board is connected, and a controller otherwise."
         let problem = state == .disconnected ? ble.connectProblem.map { $0 + "\n\n" } ?? "" : ""
-        var sections = [SettingsSection(rows: [status, toggle], footer: problem + explanation)]
+        var rows = [status, toggle]
+        if waitingBrain {
+            rows.append(SettingsRow(title: "Use as Controller", tint: true) { ModeViewController.current?.useAsController() })
+        }
+        var sections = [SettingsSection(rows: rows, footer: problem + explanation)]
         #if targetEnvironment(macCatalyst)
         sections.append(SettingsSection(rows: [
             SettingsRow(title: "Firmware", icon: "memorychip", color: .systemIndigo) { [weak self] in

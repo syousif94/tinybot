@@ -60,21 +60,12 @@ final class RemoteConnectionStatusView: UIStackView {
     }
 }
 
-/// While the board is looked for, its Bluetooth glyph pulses in blue with a tiny spinner at its bottom right.
+/// While the board is looked for, its Bluetooth glyph pulses in blue.
 private final class BoardButton: UIButton {
-    private let spinner = UIActivityIndicatorView(style: .medium)
-
     var isLooking = false {
         didSet {
             guard isLooking != oldValue else { return }
             configuration?.imageColorTransformer = isLooking ? UIConfigurationColorTransformer { _ in .systemBlue } : nil
-            if spinner.superview == nil {
-                spinner.color = .white
-                spinner.isUserInteractionEnabled = false
-                spinner.transform = CGAffineTransform(scaleX: 0.5, y: 0.5)
-                addSubview(spinner)
-            }
-            if isLooking { spinner.startAnimating() } else { spinner.stopAnimating() }
             setNeedsLayout()
         }
     }
@@ -83,9 +74,6 @@ private final class BoardButton: UIButton {
         super.layoutSubviews()
         guard let imageView else { return }
         if isLooking {
-            let glyph = imageView.convert(imageView.bounds, to: self)
-            spinner.center = CGPoint(x: glyph.maxX - 2, y: glyph.maxY - 3)
-            bringSubviewToFront(spinner)
             guard imageView.layer.animation(forKey: "pulse") == nil else { return }
             let pulse = CABasicAnimation(keyPath: "opacity")
             pulse.fromValue = 1
@@ -121,7 +109,7 @@ final class RemotePairingViewController: UITableViewController, AVCaptureMetadat
         return button
     }()
 
-    /// The Bluetooth rune, which SF Symbols doesn't include. The room beside it is for the spinner.
+    /// The Bluetooth rune, which SF Symbols doesn't include.
     private static let bluetoothIcon = UIGraphicsImageRenderer(size: CGSize(width: 22, height: 22)).image { context in
         context.cgContext.translateBy(x: 4.75, y: 1)
         let rune = UIBezierPath()
@@ -677,13 +665,13 @@ final class RemotePairingViewController: UITableViewController, AVCaptureMetadat
         }
     }
 
-    /// Shows the Bluetooth spinner, for a layout check and a screenshot.
+    /// Shows the Bluetooth button looking for the board, for a layout check and a screenshot.
     func checkEmbeddedSpinner() {
         view.layoutIfNeeded()
         let before = pairingActions.arrangedSubviews.map(\.frame)
         boardButton.isLooking = true
         view.layoutIfNeeded()
-        precondition(pairingActions.arrangedSubviews.map(\.frame) == before, "The spinner doesn't move the buttons")
+        precondition(pairingActions.arrangedSubviews.map(\.frame) == before, "Looking for the board doesn't move the buttons")
         precondition(!invitationContent.isHidden && imageView.image != nil, "The pairing code stays")
     }
 

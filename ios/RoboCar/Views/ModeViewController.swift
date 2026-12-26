@@ -15,11 +15,30 @@ protocol DeviceModeScreen: UIViewController {
 }
 
 /// The app's root. The device is a controller, except while the robot's ESP32 board is connected to it over Bluetooth, when it is the brain.
+/// An iPhone or iPad with LiDAR also starts as the brain, unless it last controlled another robot.
 /// Modes change by a crossfade underneath whatever is open; Settings and the 3D model editor carry over.
 final class ModeViewController: UIViewController {
     enum Mode { case controller, brain }
 
+    private(set) static weak var current: ModeViewController?
+
+    /// A device that can map is most likely the one on the robot.
+    static var startsAsBrain: Bool {
+        #if targetEnvironment(macCatalyst)
+        return false
+        #else
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--mode-checks") { return false }
+        #endif
+        return LiveCameraView.isSupported && LastConnection.current != .brain
+        #endif
+    }
+
     private(set) var mode = Mode.controller
+    /// The board has been connected in this spell as the brain. Until then the brain stays, whatever the search for a board does.
+    private var hadBoard = false
+    /// The brain with no board yet, which the user can turn into a controller.
+    var isBrainWithoutBoard: Bool { mode == .brain && !hadBoard }
     /// Kept for the app's lifetime, so chats and the map are still there after a spell as the brain.
     private let controller = RemoteControlViewController()
     private var brain: LiDARViewController?
@@ -38,8 +57,17 @@ final class ModeViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .black
-        embed(controller)
-        controller.didMove(toParent: self)
+        Self.current = self
+        if Self.startsAsBrain {
+            let brain = LiDARViewController()
+            self.brain = brain
+            mode = .brain
+            embed(brain)
+            brain.didMove(toParent: self)
+        } else {
+            embed(controller)
+            controller.didMove(toParent: self)
+        }
         NotificationCenter.default.addObserver(self, selector: #selector(boardChanged), name: .esp32ConnectionChanged, object: nil)
     }
 
@@ -61,13 +89,16 @@ final class ModeViewController: UIViewController {
         switch ble.connectionState {
         case .connected:
             stopLossTimer()
+            hadBoard = true
             change(to: .brain)
         case .disconnected:
             stopLossTimer()
             preparedBrain = nil
+            // A search that found no board leaves the starting brain as it is.
+            if mode == .brain, !hadBoard { return }
             change(to: .controller)
         case .reconnecting:
-            if mode == .brain, lossTimer == nil { startLossTimer() }
+            if mode == .brain, hadBoard, lossTimer == nil { startLossTimer() }
         case .connecting:
             if mode == .controller, preparedBrain == nil { preparedBrain = LiDARViewController() }
         case .scanning:
@@ -93,8 +124,17 @@ final class ModeViewController: UIViewController {
 
     // MARK: - Changing mode
 
+    /// Makes the brain that has no board a controller, at the user's request.
+    func useAsController() {
+        guard isBrainWithoutBoard else { return }
+        ble.cancelReconnect()
+        ble.stopScanning()
+        change(to: .controller)
+    }
+
     private func change(to next: Mode) {
         guard next != mode else { return }
+        if next == .controller { hadBoard = false }
         let old = screen
         old.leaveMode()
         TelemetryService.shared.stop(reason: "mode_switch")
@@ -142,6 +182,8 @@ final class ModeViewController: UIViewController {
             if !RemoteControlIrohSession.shared.isConnected { ble.autoConnect() }
         case .brain:
             if lossTimer != nil { startLossTimer() }
+            // The starting brain picks up the user's board.
+            if !hadBoard { ble.autoConnect() }
             VoiceAssistantManager.shared.resumeIfEnabled()
             RemoteControlHostService.shared.start()
         }
