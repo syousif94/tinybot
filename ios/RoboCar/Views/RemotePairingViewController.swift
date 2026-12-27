@@ -151,6 +151,8 @@ final class RemotePairingViewController: UITableViewController, AVCaptureMetadat
     private var hasShownInitialQR = false
     /// The pairing code last drawn, to tell it from a camera frame in the same view.
     private var codeImage: UIImage?
+    /// The token of the invitation that code holds.
+    private var shownToken: String?
     private var scanAttempt = UUID()
     private let previewContext = CIContext()
     private var timer: Timer?
@@ -249,12 +251,28 @@ final class RemotePairingViewController: UITableViewController, AVCaptureMetadat
         if embedded { setPairingActive(false) }
     }
 
-    func setPairingActive(_ active: Bool) {
-        guard embedded, pairingActive != active else { return }
+    /// `keepingCode` leaves the code valid while something covers this screen for a moment (Settings, a sheet),
+    /// so the same code is there on the way back.
+    func setPairingActive(_ active: Bool, keepingCode: Bool = false) {
+        guard embedded else { return }
+        guard pairingActive != active else {
+            // Kept for a pause, and now it's over for good.
+            if !active, !keepingCode, shownToken != nil { stopPairing() }
+            return
+        }
         pairingActive = active
         if active {
             updateBoardButton()
-            showQR()
+            let remaining = transport.invitation?.expiresAt.timeIntervalSinceNow ?? 0
+            if let shownToken, transport.invitation?.token == shownToken, imageView.image === codeImage, codeImage != nil,
+               remaining > 5, !scanning {
+                renewCode(after: remaining)
+            } else {
+                showQR()
+            }
+        } else if keepingCode, !scanning, !processing, imageView.image === codeImage, codeImage != nil {
+            timer?.invalidate()
+            timer = nil
         } else {
             stopPairing()
         }
@@ -525,6 +543,7 @@ final class RemotePairingViewController: UITableViewController, AVCaptureMetadat
                 let text = try await transport.showInvitation()
                 guard !Task.isCancelled, !transport.isConnected, !embedded || pairingActive else { return }
                 renderInvitation(text)
+                shownToken = transport.invitation?.token
                 if embedded { updateProblem() } else { statusLabel.text = nil }
                 renewCode(after: RemotePairingInvitation.lifetime)
             } catch {
@@ -777,7 +796,7 @@ final class RemotePairingViewController: UITableViewController, AVCaptureMetadat
     }
 
     @objc private func backgrounded() {
-        guard !embedded || pairingActive else { return }
+        guard !embedded || pairingActive || shownToken != nil else { return }
         stopPairing()
     }
 
@@ -787,6 +806,7 @@ final class RemotePairingViewController: UITableViewController, AVCaptureMetadat
         timer = nil
         operation?.cancel()
         transport.cancelPairing()
+        shownToken = nil
         imageView.image = nil
         // An empty code box always has a spinner.
         if embedded { codeSpinner.startAnimating() } else { codeSpinner.stopAnimating() }

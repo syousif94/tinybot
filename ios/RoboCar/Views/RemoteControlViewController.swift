@@ -40,7 +40,17 @@ final class RemoteControlViewController: PanelViewController, DeviceModeScreen {
     private let chatButton = UIButton(type: .system)
     private let modelButton = UIButton(type: .system)
     private let bottomControls = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterialDark))
+    #if targetEnvironment(macCatalyst)
     private let chatPanel = PanelViewController()
+    private var chatIsOpen: Bool { chatPanel.view.window != nil }
+    #else
+    /// Chat floats over the bottom of the screen, in place of the toolbar and joystick.
+    private let chatBox = UIVisualEffectView(effect: UIGlassEffect(style: .regular))
+    private let chatCloseButton = UIButton(type: .system)
+    private lazy var transcriptHeight = transcriptView.heightAnchor.constraint(equalToConstant: 0)
+    private static let transcriptMaxHeight: CGFloat = 132
+    private var chatIsOpen: Bool { !chatBox.isHidden }
+    #endif
     private let transcriptView = UITextView()
     private let chatModelButton = UIButton(type: .system)
     private struct ChatEntry {
@@ -152,7 +162,7 @@ final class RemoteControlViewController: PanelViewController, DeviceModeScreen {
         if let activeCommandID { client.sendStopNLCommand(commandID: activeCommandID) }
         client.disconnect()
         #if !targetEnvironment(macCatalyst)
-        if chatPanel.presentingViewController != nil { chatPanel.presentingViewController?.dismiss(animated: true) }
+        setChatOpen(false, animated: false)
         #endif
     }
 
@@ -543,7 +553,8 @@ final class RemoteControlViewController: PanelViewController, DeviceModeScreen {
         let isConnected = connected ?? client.isConnected
         let active = isCurrentMode && !isConnected && !pairingSuspendedForSettings && view.window != nil && presentedViewController == nil
         if active { liveCamera.start() } else if isConnected { liveCamera.stop() } else { liveCamera.pause() }
-        videoPairingController.setPairingActive(active)
+        // Under Settings or a sheet the code stays good, so the same one is there afterwards.
+        videoPairingController.setPairingActive(active, keepingCode: isCurrentMode && !isConnected)
     }
 
     #if DEBUG
@@ -770,7 +781,7 @@ final class RemoteControlViewController: PanelViewController, DeviceModeScreen {
     private func configurePairingHandoff(_ settings: RemoteControlSettingsViewController) {
         settings.onPanelVisibilityChanged = { [weak self] visible in
             self?.pairingSuspendedForSettings = visible
-            if visible { self?.videoPairingController.setPairingActive(false) }
+            if visible { self?.videoPairingController.setPairingActive(false, keepingCode: true) }
             else {
                 Task { @MainActor [weak self] in
                     await Task.yield()
@@ -792,6 +803,13 @@ final class RemoteControlViewController: PanelViewController, DeviceModeScreen {
             entry.command.isEmpty ? entry.response : "You: \(entry.command)\nRobot: \(entry.response)"
         }.joined(separator: "\n\n")
         nlCommandStopButton.isHidden = activeCommandID == nil
+        #if !targetEnvironment(macCatalyst)
+        // The box grows with the conversation, up to a few lines; the rest scrolls.
+        transcriptView.isHidden = chatEntries.isEmpty
+        let width = transcriptView.bounds.width > 0 ? transcriptView.bounds.width : max(chatBox.bounds.width - 24, 200)
+        transcriptHeight.constant = min(Self.transcriptMaxHeight, ceil(transcriptView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height))
+        chatBox.layoutIfNeeded()
+        #endif
         if nearBottom, !transcriptView.text.isEmpty {
             transcriptView.scrollRangeToVisible(NSRange(location: (transcriptView.text as NSString).length - 1, length: 1))
         }
@@ -848,11 +866,36 @@ final class RemoteControlViewController: PanelViewController, DeviceModeScreen {
         guard let scene = view.window?.windowScene else { return }
         PanelWindows.shared.open(.chat, from: scene) { chatPanel }
         #else
-        chatPanel.modalPresentationStyle = .pageSheet
-        PanelPresentation.prepare(chatPanel)
-        present(chatPanel, animated: true)
+        setChatOpen(true)
         #endif
     }
+
+    #if !targetEnvironment(macCatalyst)
+    /// Shows the chat box where the toolbar and joystick were, or puts them back.
+    private func setChatOpen(_ open: Bool, animated: Bool = true) {
+        guard open != chatIsOpen else { return }
+        if open {
+            stopKeyboardDriveIfNeeded()
+        } else {
+            stopSpeechRecognition()
+            nlCommandField.resignFirstResponder()
+        }
+        let change = {
+            self.chatBox.isHidden = !open
+            self.bottomControls.isHidden = open
+            self.joystickView.isHidden = open
+        }
+        if animated, view.window != nil {
+            UIView.transition(with: view, duration: 0.2, options: [.transitionCrossDissolve, .allowUserInteraction], animations: change)
+        } else {
+            change()
+        }
+        if open {
+            renderChat()
+            nlCommandField.becomeFirstResponder()
+        }
+    }
+    #endif
 
     @objc private func modelTapped() {
         openModel()
@@ -929,6 +972,148 @@ final class RemoteControlViewController: PanelViewController, DeviceModeScreen {
     // MARK: - NL Command Bar
 
     private func setupNLCommandBar() {
+        chatModelButton.translatesAutoresizingMaskIntoConstraints = false
+        chatModelButton.accessibilityHint = "Chooses the model that runs navigation commands"
+        chatModelButton.toolTip = "AI Model"
+        chatModelButton.addAction(UIAction { [weak self] _ in
+            guard let self else { return }
+            self.stopSpeechRecognition()
+            #if targetEnvironment(macCatalyst)
+            self.chatPanel.present(AISettingsViewController.makeSheet(), animated: true)
+            #else
+            self.nlCommandField.resignFirstResponder()
+            self.present(AISettingsViewController.makeSheet(), animated: true)
+            #endif
+        }, for: .touchUpInside)
+        updateChatModelButton()
+        NotificationCenter.default.addObserver(forName: .aiSettingsChanged, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.updateChatModelButton() }
+        }
+        transcriptView.translatesAutoresizingMaskIntoConstraints = false
+        transcriptView.isEditable = false
+        transcriptView.backgroundColor = .clear
+        transcriptView.textColor = .white
+        transcriptView.font = .systemFont(ofSize: 16)
+        transcriptView.accessibilityLabel = "Navigation conversation"
+
+        nlCommandField.translatesAutoresizingMaskIntoConstraints = false
+        nlCommandField.textColor = .white
+        nlCommandField.returnKeyType = .send
+        nlCommandField.delegate = self
+        nlCommandField.attributedPlaceholder = NSAttributedString(
+            string: "Send a command to the robot…",
+            attributes: [.foregroundColor: UIColor(white: 1, alpha: 0.45)]
+        )
+
+        var micCfg = UIButton.Configuration.plain()
+        micCfg.image = UIImage(systemName: "mic.fill")
+        micCfg.baseForegroundColor = .white
+        nlCommandMicButton.translatesAutoresizingMaskIntoConstraints = false
+        nlCommandMicButton.configuration = micCfg
+        nlCommandMicButton.addTarget(self, action: #selector(nlMicTapped), for: .touchUpInside)
+
+        var sendCfg = UIButton.Configuration.plain()
+        sendCfg.image = UIImage(systemName: "arrow.up.circle.fill")
+        sendCfg.baseForegroundColor = UIColor(red: 0.3, green: 0.7, blue: 1.0, alpha: 1)
+        nlCommandSendButton.translatesAutoresizingMaskIntoConstraints = false
+        nlCommandSendButton.configuration = sendCfg
+        nlCommandSendButton.addTarget(self, action: #selector(nlSendTapped), for: .touchUpInside)
+
+        var stopCfg = UIButton.Configuration.plain()
+        stopCfg.image = UIImage(systemName: "stop.circle.fill")
+        stopCfg.baseForegroundColor = UIColor(red: 1.0, green: 0.4, blue: 0.4, alpha: 1)
+        nlCommandStopButton.translatesAutoresizingMaskIntoConstraints = false
+        nlCommandStopButton.configuration = stopCfg
+        nlCommandStopButton.isHidden = true
+        nlCommandStopButton.addTarget(self, action: #selector(nlStopTapped), for: .touchUpInside)
+        for (button, title) in [(nlCommandMicButton, "Dictate"), (nlCommandSendButton, "Send"), (nlCommandStopButton, "Stop Navigation")] {
+            button.accessibilityLabel = title
+            button.toolTip = title
+        }
+        #if targetEnvironment(macCatalyst)
+        setupChatPanel()
+        #else
+        setupChatBox()
+        #endif
+    }
+
+    #if !targetEnvironment(macCatalyst)
+    /// The conversation so far, the message field with a close button, then the model, dictation and send.
+    private func setupChatBox() {
+        chatBox.translatesAutoresizingMaskIntoConstraints = false
+        chatBox.cornerConfiguration = .corners(radius: .fixed(24))
+        chatBox.overrideUserInterfaceStyle = .dark
+        chatBox.isHidden = true
+        view.addSubview(chatBox)
+
+        var closeCfg = UIButton.Configuration.plain()
+        closeCfg.image = UIImage(systemName: "xmark", withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .bold))
+        closeCfg.baseForegroundColor = .white
+        chatCloseButton.configuration = closeCfg
+        chatCloseButton.backgroundColor = UIColor.white.withAlphaComponent(0.16)
+        chatCloseButton.layer.cornerRadius = 16
+        chatCloseButton.accessibilityLabel = "Close Chat"
+        chatCloseButton.addAction(UIAction { [weak self] _ in self?.setChatOpen(false) }, for: .touchUpInside)
+
+        transcriptView.textContainerInset = UIEdgeInsets(top: 4, left: 0, bottom: 4, right: 0)
+        transcriptView.textContainer.lineFragmentPadding = 0
+        transcriptView.font = .systemFont(ofSize: 15)
+        transcriptView.isHidden = true
+        nlCommandField.font = .systemFont(ofSize: 17)
+        nlCommandField.setContentHuggingPriority(.defaultLow, for: .horizontal)
+
+        let fieldRow = UIStackView(arrangedSubviews: [nlCommandField, chatCloseButton])
+        fieldRow.spacing = 8
+        fieldRow.alignment = .center
+        let spacer = UIView()
+        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        chatModelButton.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let controls = UIStackView(arrangedSubviews: [chatModelButton, spacer, nlCommandMicButton, nlCommandStopButton, nlCommandSendButton])
+        controls.spacing = 4
+        controls.alignment = .center
+        nlCommandBar.translatesAutoresizingMaskIntoConstraints = false
+        let rows = UIStackView(arrangedSubviews: [transcriptView, fieldRow, controls])
+        rows.translatesAutoresizingMaskIntoConstraints = false
+        rows.axis = .vertical
+        rows.spacing = 6
+        nlCommandBar.addSubview(rows)
+        chatBox.contentView.addSubview(nlCommandBar)
+        for symbolButton in [nlCommandMicButton, nlCommandSendButton, nlCommandStopButton] {
+            symbolButton.configuration?.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: symbolButton === nlCommandMicButton ? 17 : 26)
+            symbolButton.configuration?.contentInsets = .zero
+        }
+
+        let fill = chatBox.widthAnchor.constraint(equalTo: view.widthAnchor, constant: -24)
+        fill.priority = .defaultHigh
+        NSLayoutConstraint.activate([
+            chatBox.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor, constant: -12),
+            chatBox.centerXAnchor.constraint(equalTo: view.safeAreaLayoutGuide.centerXAnchor),
+            chatBox.leadingAnchor.constraint(greaterThanOrEqualTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 12),
+            chatBox.widthAnchor.constraint(lessThanOrEqualToConstant: 560),
+            fill,
+            nlCommandBar.topAnchor.constraint(equalTo: chatBox.contentView.topAnchor, constant: 10),
+            nlCommandBar.bottomAnchor.constraint(equalTo: chatBox.contentView.bottomAnchor, constant: -10),
+            nlCommandBar.leadingAnchor.constraint(equalTo: chatBox.contentView.leadingAnchor, constant: 14),
+            nlCommandBar.trailingAnchor.constraint(equalTo: chatBox.contentView.trailingAnchor, constant: -10),
+            rows.topAnchor.constraint(equalTo: nlCommandBar.topAnchor),
+            rows.bottomAnchor.constraint(equalTo: nlCommandBar.bottomAnchor),
+            rows.leadingAnchor.constraint(equalTo: nlCommandBar.leadingAnchor),
+            rows.trailingAnchor.constraint(equalTo: nlCommandBar.trailingAnchor),
+            transcriptHeight,
+            nlCommandField.heightAnchor.constraint(equalToConstant: 36),
+            chatCloseButton.widthAnchor.constraint(equalToConstant: 32),
+            chatCloseButton.heightAnchor.constraint(equalToConstant: 32),
+            chatModelButton.heightAnchor.constraint(equalToConstant: 32),
+            nlCommandMicButton.widthAnchor.constraint(equalToConstant: 36),
+            nlCommandMicButton.heightAnchor.constraint(equalToConstant: 36),
+            nlCommandSendButton.widthAnchor.constraint(equalToConstant: 36),
+            nlCommandSendButton.heightAnchor.constraint(equalToConstant: 36),
+            nlCommandStopButton.widthAnchor.constraint(equalToConstant: 36),
+            nlCommandStopButton.heightAnchor.constraint(equalToConstant: 36)
+        ])
+    }
+    #else
+    private func setupChatPanel() {
         chatPanel.loadViewIfNeeded()
         chatPanel.view.backgroundColor = UIColor(white: 0.08, alpha: 1)
         chatPanel.onPanelVisibilityChanged = { [weak self] visible in
@@ -944,73 +1129,20 @@ final class RemoteControlViewController: PanelViewController, DeviceModeScreen {
             PanelPresentation.close(self.chatPanel)
         }, for: .touchUpInside)
         chatPanel.view.addSubview(close)
-        chatModelButton.translatesAutoresizingMaskIntoConstraints = false
-        chatModelButton.accessibilityHint = "Chooses the model that runs navigation commands"
-        chatModelButton.toolTip = "AI Model"
-        chatModelButton.addAction(UIAction { [weak self] _ in
-            guard let self else { return }
-            self.stopSpeechRecognition()
-            self.chatPanel.present(AISettingsViewController.makeSheet(), animated: true)
-        }, for: .touchUpInside)
         chatPanel.view.addSubview(chatModelButton)
-        updateChatModelButton()
-        NotificationCenter.default.addObserver(forName: .aiSettingsChanged, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.updateChatModelButton() }
-        }
-        transcriptView.translatesAutoresizingMaskIntoConstraints = false
-        transcriptView.isEditable = false
-        transcriptView.backgroundColor = .clear
-        transcriptView.textColor = .white
-        transcriptView.font = .systemFont(ofSize: 16)
-        transcriptView.accessibilityLabel = "Navigation conversation"
         chatPanel.view.addSubview(transcriptView)
         nlCommandBar.translatesAutoresizingMaskIntoConstraints = false
         nlCommandBar.backgroundColor = UIColor(white: 0.08, alpha: 1)
         chatPanel.view.addSubview(nlCommandBar)
-
-        nlCommandField.translatesAutoresizingMaskIntoConstraints = false
         nlCommandField.backgroundColor = UIColor(white: 0.18, alpha: 1)
-        nlCommandField.textColor = .white
         nlCommandField.font = .systemFont(ofSize: 15)
         nlCommandField.layer.cornerRadius = 10
         nlCommandField.leftView = UIView(frame: CGRect(x: 0, y: 0, width: 10, height: 1))
         nlCommandField.leftViewMode = .always
-        nlCommandField.returnKeyType = .send
-        nlCommandField.delegate = self
-        nlCommandField.attributedPlaceholder = NSAttributedString(
-            string: "Send a command to the robot…",
-            attributes: [.foregroundColor: UIColor(white: 0.45, alpha: 1)]
-        )
         nlCommandBar.addSubview(nlCommandField)
-
-        var micCfg = UIButton.Configuration.plain()
-        micCfg.image = UIImage(systemName: "mic.fill")
-        micCfg.baseForegroundColor = .white
-        nlCommandMicButton.translatesAutoresizingMaskIntoConstraints = false
-        nlCommandMicButton.configuration = micCfg
-        nlCommandMicButton.addTarget(self, action: #selector(nlMicTapped), for: .touchUpInside)
         nlCommandBar.addSubview(nlCommandMicButton)
-
-        var sendCfg = UIButton.Configuration.plain()
-        sendCfg.image = UIImage(systemName: "arrow.up.circle.fill")
-        sendCfg.baseForegroundColor = UIColor(red: 0.3, green: 0.7, blue: 1.0, alpha: 1)
-        nlCommandSendButton.translatesAutoresizingMaskIntoConstraints = false
-        nlCommandSendButton.configuration = sendCfg
-        nlCommandSendButton.addTarget(self, action: #selector(nlSendTapped), for: .touchUpInside)
         nlCommandBar.addSubview(nlCommandSendButton)
-
-        var stopCfg = UIButton.Configuration.plain()
-        stopCfg.image = UIImage(systemName: "stop.circle.fill")
-        stopCfg.baseForegroundColor = UIColor(red: 1.0, green: 0.4, blue: 0.4, alpha: 1)
-        nlCommandStopButton.translatesAutoresizingMaskIntoConstraints = false
-        nlCommandStopButton.configuration = stopCfg
-        nlCommandStopButton.isHidden = true
-        nlCommandStopButton.addTarget(self, action: #selector(nlStopTapped), for: .touchUpInside)
         nlCommandBar.addSubview(nlCommandStopButton)
-        for (button, title) in [(nlCommandMicButton, "Dictate"), (nlCommandSendButton, "Send"), (nlCommandStopButton, "Stop Navigation")] {
-            button.accessibilityLabel = title
-            button.toolTip = title
-        }
 
         NSLayoutConstraint.activate([
             close.topAnchor.constraint(equalTo: chatPanel.view.safeAreaLayoutGuide.topAnchor, constant: 8),
@@ -1051,6 +1183,7 @@ final class RemoteControlViewController: PanelViewController, DeviceModeScreen {
             nlCommandField.heightAnchor.constraint(equalToConstant: 36),
         ])
     }
+    #endif
 
     /// The pill in Chat's corner names the model in use and opens AI settings.
     private func updateChatModelButton() {
@@ -1063,11 +1196,25 @@ final class RemoteControlViewController: PanelViewController, DeviceModeScreen {
         configuration.baseForegroundColor = store.setupProblem == nil ? .white : .systemOrange
         configuration.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12)
         configuration.titleLineBreakMode = .byTruncatingTail
+        #if targetEnvironment(macCatalyst)
         chatModelButton.configuration = configuration
         chatModelButton.backgroundColor = UIColor.white.withAlphaComponent(0.16)
         chatModelButton.layer.cornerRadius = 12
         chatModelButton.layer.borderWidth = 1
         chatModelButton.layer.borderColor = UIColor.white.withAlphaComponent(0.28).cgColor
+        #else
+        // A capsule that leads to the settings, like the other apps' message boxes.
+        var title = AttributedString(configuration.title ?? "")
+        title.font = .systemFont(ofSize: 13, weight: .medium)
+        configuration.attributedTitle = title
+        configuration.image = UIImage(systemName: "chevron.right", withConfiguration: UIImage.SymbolConfiguration(pointSize: 9, weight: .semibold))
+        configuration.imagePlacement = .trailing
+        configuration.imagePadding = 4
+        configuration.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 12)
+        chatModelButton.configuration = configuration
+        chatModelButton.backgroundColor = UIColor.white.withAlphaComponent(0.16)
+        chatModelButton.layer.cornerRadius = 16
+        #endif
         chatModelButton.accessibilityLabel = "AI Model: \(store.provider.title)"
     }
 
@@ -1116,7 +1263,7 @@ final class RemoteControlViewController: PanelViewController, DeviceModeScreen {
         speechGeneration = generation
         SFSpeechRecognizer.requestAuthorization { [weak self] status in
             DispatchQueue.main.async {
-                guard let self, self.speechGeneration == generation, self.chatPanel.view.window != nil else { return }
+                guard let self, self.speechGeneration == generation, self.chatIsOpen else { return }
                 guard status == .authorized else { self.appendChat("Microphone: speech recognition permission denied."); return }
                 self.beginSpeechCapture()
             }
@@ -1207,7 +1354,11 @@ final class RemoteControlViewController: PanelViewController, DeviceModeScreen {
                 try image.pngData()?.write(to: folder.appendingPathComponent(name + ".png"))
             }
             precondition(runButton.isHidden && pauseButton.isHidden && clearButton.isHidden)
+            #if targetEnvironment(macCatalyst)
             precondition(nlCommandBar.superview === chatPanel.view)
+            #else
+            precondition(nlCommandBar.superview === chatBox.contentView && chatBox.isHidden)
+            #endif
             precondition(!videoEmptyState.isHidden && cameraVideoView.isHidden && personBoxOverlay.isHidden)
             videoPairingController.prepareEmbeddedChecks()
             try capture("controller-empty", root: view)
@@ -1327,6 +1478,7 @@ final class RemoteControlViewController: PanelViewController, DeviceModeScreen {
             chatEntries.append(ChatEntry(commandID: UUID(), command: "Go to the table", response: "Thinking...", terminal: false))
             interruptChat()
             precondition(chatEntries.allSatisfy(\.terminal))
+            #if targetEnvironment(macCatalyst)
             guard let scene = view.window?.windowScene else { preconditionFailure("Missing test scene") }
             let chatWindow = UIWindow(windowScene: scene)
             chatWindow.rootViewController = chatPanel
@@ -1341,6 +1493,35 @@ final class RemoteControlViewController: PanelViewController, DeviceModeScreen {
             try capture("chat", root: chatPanel.view)
             chatWindow.isHidden = true
             chatWindow.rootViewController = nil
+            #else
+            // Chat takes the place of the toolbar and joystick, and gives it back.
+            updateConnectionUI(connected: true)
+            for size in [CGSize(width: 390, height: 844), CGSize(width: 844, height: 390)] {
+                view.bounds = CGRect(origin: .zero, size: size)
+                updateContentLayoutIfNeeded(force: true)
+                setChatOpen(true, animated: false)
+                view.layoutIfNeeded()
+                precondition(!chatBox.isHidden && bottomControls.isHidden && joystickView.isHidden)
+                precondition(!transcriptView.isHidden && transcriptView.bounds.height > 30 && transcriptView.bounds.height <= Self.transcriptMaxHeight)
+                precondition(chatBox.frame.minX >= 12 && chatBox.frame.maxX <= view.bounds.width - 12 && chatBox.frame.maxY <= view.bounds.height - 12)
+                precondition(chatBox.bounds.width <= 560 && chatBox.frame.minY > 0)
+                precondition(chatCloseButton.convert(chatCloseButton.bounds, to: chatBox).maxX <= chatBox.bounds.width)
+                precondition(chatModelButton.bounds.width > 40 && nlCommandField.bounds.width > 150)
+                try capture("chat-\(Int(size.width))x\(Int(size.height))", root: view)
+                chatCloseButton.sendActions(for: .touchUpInside)
+                precondition(chatBox.isHidden && !bottomControls.isHidden && !joystickView.isHidden)
+            }
+            let conversation = chatEntries
+            chatEntries = []
+            setChatOpen(true, animated: false)
+            view.layoutIfNeeded()
+            precondition(transcriptView.isHidden, "An empty conversation takes no room")
+            try capture("chat-empty", root: view)
+            setChatOpen(false, animated: false)
+            chatEntries = conversation
+            view.bounds = originalBounds
+            updateContentLayoutIfNeeded(force: true)
+            #endif
             await NLNavigator.runLifecycleChecks()
             try await RemoteControlIrohSession.runPairingIsolationChecks()
             try "PASS: video empty state, stale frame clearing, reconnect, responsive empty state layout, route states, transcript correlation/deduplication, terminal events, disconnect, protocol round trip and navigation cancellation\n".write(to: folder.appendingPathComponent("results.txt"), atomically: true, encoding: .utf8)
