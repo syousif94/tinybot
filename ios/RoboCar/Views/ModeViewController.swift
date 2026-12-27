@@ -16,6 +16,7 @@ protocol DeviceModeScreen: UIViewController {
 
 /// The app's root. The device is a controller, except while the robot's ESP32 board is connected to it over Bluetooth, when it is the brain.
 /// An iPhone or iPad with LiDAR also starts as the brain, unless it last controlled another robot.
+/// The menu at the top of Settings changes the mode by hand, and the choice is kept for the next launch.
 /// Modes change by a crossfade underneath whatever is open; Settings and the 3D model editor carry over.
 final class ModeViewController: UIViewController {
     enum Mode { case controller, brain }
@@ -37,7 +38,7 @@ final class ModeViewController: UIViewController {
     private(set) var mode = Mode.controller
     /// The board has been connected in this spell as the brain. Until then the brain stays, whatever the search for a board does.
     private var hadBoard = false
-    /// The brain with no board yet, which the user can turn into a controller.
+    /// The brain with no board yet.
     var isBrainWithoutBoard: Bool { mode == .brain && !hadBoard }
     /// Kept for the app's lifetime, so chats and the map are still there after a spell as the brain.
     private let controller = RemoteControlViewController()
@@ -124,12 +125,23 @@ final class ModeViewController: UIViewController {
 
     // MARK: - Changing mode
 
-    /// Makes the brain that has no board a controller, at the user's request.
-    func useAsController() {
-        guard isBrainWithoutBoard else { return }
-        ble.cancelReconnect()
-        ble.stopScanning()
-        change(to: .controller)
+    /// Makes this device what the user chose in Settings' menu. A controller lets go of the board and stops looking for it;
+    /// a brain looks for the board it remembers. The choice is what the app starts as next time.
+    func choose(_ next: Mode) {
+        guard next != mode else { return }
+        stopLossTimer()
+        switch next {
+        case .controller:
+            LastConnection.current = .brain
+            if ble.connectionState == .connected { ble.disconnect() } else { ble.cancelReconnect(); ble.stopScanning() }
+            preparedBrain = nil
+            change(to: .controller)
+        case .brain:
+            LastConnection.current = .board
+            hadBoard = ble.connectionState == .connected
+            change(to: .brain)
+            ble.autoConnect()
+        }
     }
 
     private func change(to next: Mode) {
@@ -275,6 +287,27 @@ extension ModeViewController {
         precondition(mode == .controller && children == [controller] && controller.view.superview === view && controller.view.alpha == 1)
         await settle()
         precondition(first == nil, "A brain that was left is released")
+
+        // The menu at the top of Settings.
+        let last = LastConnection.current
+        SettingsPanelViewController.open(controller.makeSettings(), from: controller)
+        await settle()
+        guard let menuPanel = SettingsPanelViewController.current else { preconditionFailure("Settings did not open") }
+        precondition(menuPanel.content.navigation.viewControllers.first?.navigationItem.leftBarButtonItem != nil, "Settings has the mode menu")
+        try capture("8-controller-settings-menu")
+        choose(.brain)
+        await settle(2)
+        precondition(mode == .brain && isBrainWithoutBoard && LastConnection.current == .board, "Brain chosen without a board")
+        precondition(menuPanel.content is ControlPanelViewController && menuPanel.view.window != nil, "Settings follows the chosen mode")
+        precondition(menuPanel.content.navigation.viewControllers.first?.navigationItem.leftBarButtonItem != nil, "The brain's Settings has the mode menu")
+        try capture("9-brain-settings-menu")
+        choose(.controller)
+        await settle(2)
+        precondition(mode == .controller && children == [controller] && LastConnection.current == .brain, "Controller chosen again")
+        precondition(menuPanel.content is RemoteControlSettingsViewController)
+        PanelPresentation.close(menuPanel)
+        LastConnection.current = last
+        await settle()
         do { try await RemoteControlIrohSession.runBoardChecks() }
         catch RemotePairingError.storage(let status) { print("SKIP: pairing checks need Keychain access (\(status))") }
         print("MODE_CHECKS_COMPLETE \(folder.path)")

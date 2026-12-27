@@ -62,6 +62,12 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             }
             return
         }
+        if ProcessInfo.processInfo.arguments.contains("--ai-settings-checks") {
+            // The AI Model screen by itself, to look at.
+            window?.overrideUserInterfaceStyle = .dark
+            window?.rootViewController = AISettingsViewController.makeSheet()
+            return
+        }
         if ProcessInfo.processInfo.arguments.contains("--controller-checks") {
             window?.rootViewController = RemoteControlViewController()
             return

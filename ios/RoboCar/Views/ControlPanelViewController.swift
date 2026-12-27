@@ -50,6 +50,7 @@ class ControlPanelViewController: PanelViewController, ModeSettings {
         let root = SettingsListController(style: .insetGrouped) { [weak self] in self?.rootSections() ?? [] }
         root.title = "Settings"
         root.navigationItem.largeTitleDisplayMode = .always
+        root.navigationItem.leftBarButtonItem = modeMenuItem(current: .brain)
         #if !targetEnvironment(macCatalyst)
         root.navigationItem.rightBarButtonItem = UIBarButtonItem(systemItem: .done, primaryAction: UIAction { [weak self] _ in self?.dismissPanelTapped() })
         #endif

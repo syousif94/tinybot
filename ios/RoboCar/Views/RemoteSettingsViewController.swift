@@ -48,6 +48,7 @@ final class RemoteControlSettingsViewController: PanelViewController, ModeSettin
             let page = SettingsListController(style: .insetGrouped) { [weak self] in self?.rootSections() ?? [] }
             page.title = "Settings"
             page.navigationItem.largeTitleDisplayMode = .always
+            page.navigationItem.leftBarButtonItem = modeMenuItem(current: .controller)
             rootPage = page
             root = page
         }
@@ -303,6 +304,30 @@ final class RemoteControlSettingsViewController: PanelViewController, ModeSettin
 }
 
 // MARK: - Settings list
+
+/// A small pull-down at the top of Settings that switches what this device is.
+func modeMenuItem(current: ModeViewController.Mode) -> UIBarButtonItem {
+    let controller = current == .controller
+    let menu = UIMenu(title: "Use This Device As", children: [
+        UIAction(title: "Controller", subtitle: "Drives a robot from here", image: UIImage(systemName: "gamecontroller"), state: controller ? .on : .off) { _ in
+            ModeViewController.current?.choose(.controller)
+        },
+        UIAction(title: "Brain", subtitle: "Rides on the robot", image: UIImage(systemName: "cpu"), state: controller ? .off : .on) { _ in
+            ModeViewController.current?.choose(.brain)
+        }
+    ])
+    var configuration = UIButton.Configuration.plain()
+    configuration.title = controller ? "Controller" : "Brain"
+    configuration.image = UIImage(systemName: "chevron.up.chevron.down")
+    configuration.imagePlacement = .trailing
+    configuration.imagePadding = 4
+    configuration.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 10, weight: .semibold)
+    let button = UIButton(configuration: configuration)
+    button.menu = menu
+    button.showsMenuAsPrimaryAction = true
+    button.accessibilityLabel = "Device mode: " + (controller ? "Controller" : "Brain")
+    return UIBarButtonItem(customView: button)
+}
 
 struct SettingsRow {
     var title: String

@@ -80,7 +80,7 @@ final class ESP32BoardViewController: SettingsListController, UITextFieldDelegat
         let problem = state == .disconnected ? ble.connectProblem.map { $0 + "\n\n" } ?? "" : ""
         var rows = [status, toggle]
         if waitingBrain {
-            rows.append(SettingsRow(title: "Use as Controller", tint: true) { ModeViewController.current?.useAsController() })
+            rows.append(SettingsRow(title: "Use as Controller", tint: true) { ModeViewController.current?.choose(.controller) })
         }
         var sections = [SettingsSection(rows: rows, footer: problem + explanation)]
         #if targetEnvironment(macCatalyst)
