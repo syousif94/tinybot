@@ -53,4 +53,4 @@ A `tinybot/NAME` that isn't set in Flare uses `NAME`, so `RESEND_API_KEY` and `S
 | `js/rig.js`, `js/gl.js`, `js/sim.js` | Rig and IK, WebGL renderer, room and chores |
 | `assets/tinybot-model.js` | The robot model converted from `Robot.glb`, as `window.TB_MODEL` |
 
-Get the app, Download and Open aren't linked to anything yet.
+The Mac app's Download goes to `/download/mac`, which the Worker redirects to the newest `mac-v` release's `.dmg`, and The repo's Open goes to GitHub. Get the app (iOS) and the other Downloads aren't linked to anything yet.

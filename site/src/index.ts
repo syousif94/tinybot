@@ -141,6 +141,21 @@ async function ordersCsv(env: Env): Promise<Response> {
   });
 }
 
+// Sends the browser to the newest Mac release's .dmg. GitHub's own "latest" link can't do it: the file name has the
+// version in it, and the latest release may be firmware. So this reads the release feed for the newest mac-v tag.
+const REPO = "/syousif94/tinybot";
+async function macDownload(env: Env): Promise<Response> {
+  const to = (location: string) => new Response(null, { status: 302, headers: { location, "cache-control": "no-store" } });
+  try {
+    const feed = await fetch((env.GITHUB_BASE || "https://github.com") + REPO + "/releases.atom", { cf: { cacheTtl: 300, cacheEverything: true } });
+    const m = feed.ok ? /\/(mac-v(\d[\d.]*)-\d+)</.exec(await feed.text()) : null;
+    if (m) return to(`https://github.com${REPO}/releases/download/${m[1]}/TinyBot-${m[2]}.dmg`);
+  } catch (e) {
+    console.error(e);
+  }
+  return to(`https://github.com${REPO}/releases`);
+}
+
 async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   const url = new URL(req.url), path = url.pathname;
   if (req.method === "POST") {
@@ -180,6 +195,7 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
     if (env.STRIPE_SECRET_KEY) await settleById(env, url.searchParams.get("session") ?? "").catch((e) => console.error(e));
     return redirect("/?cart=ordered");
   }
+  if (path === "/download/mac") return macDownload(env);
   if (path === "/admin/orders.csv") return (await signedIn(req, env)) ? ordersCsv(env) : redirect("/admin");
   if (path === "/admin") return (await signedIn(req, env)) ? showList(env) : loginPage();
   if (path === "/admin/subscribers.csv") return (await signedIn(req, env)) ? csv(env) : redirect("/admin");

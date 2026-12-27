@@ -16,7 +16,7 @@ const until = async (what, fn) => {
 
 // The fake Resend
 const mails = [], contacts = new Map(), segments = [];
-let down = false;
+let down = false, feedDown = false;
 const sessions = [];
 const mock = createServer(async (req, res) => {
   let raw = ""; for await (const c of req) raw += c;
@@ -31,6 +31,10 @@ const mock = createServer(async (req, res) => {
     }
     const one = path.split("/")[4];
     return one ? send(200, sessions.find((s) => s.id === one)) : send(200, { data: sessions.filter((s) => s.status === "complete"), has_more: false });
+  }
+  if (path === "/syousif94/tinybot/releases.atom") {
+    res.writeHead(feedDown ? 500 : 200, { "content-type": "application/atom+xml" });
+    return res.end("<feed><entry><id>tag:github.com,2008:Repository/1/firmware-v0.3.0</id></entry><entry><id>tag:github.com,2008:Repository/1/mac-v1.2-202701010101</id></entry><entry><id>tag:github.com,2008:Repository/1/mac-v1.1-202612010101</id></entry></feed>");
   }
   const body = raw ? JSON.parse(raw) : {};
   if (down) return send(500, { message: "down" });
@@ -55,7 +59,7 @@ const sql = (q) => JSON.parse(wrangler("d1", "execute", "tinybot", "--local", "-
 let dev, log = "";
 async function start(key) {
   writeFileSync(".dev.vars", [`PUBLIC_URL=${BASE}`, "EMAIL_FROM=TinyBot <hello@example.com>", `RESEND_API_BASE=http://127.0.0.1:${MOCK}`, "RESEND_SEGMENT=TinyBot",
-    "ADMIN_EMAILS=boss@example.com", "SECRETS_KEY=test-only", ...(key ? ["RESEND_API_KEY=re_test", "STRIPE_SECRET_KEY=sk_test", `STRIPE_API_BASE=http://127.0.0.1:${MOCK}`] : [])].join("\n") + "\n");
+    "ADMIN_EMAILS=boss@example.com", "SECRETS_KEY=test-only", `GITHUB_BASE=http://127.0.0.1:${MOCK}`, ...(key ? ["RESEND_API_KEY=re_test", "STRIPE_SECRET_KEY=sk_test", `STRIPE_API_BASE=http://127.0.0.1:${MOCK}`] : [])].join("\n") + "\n");
   dev = spawn("npx", ["wrangler", "dev", "--local", "--port", PORT, "--test-scheduled", "--persist-to", tmp], { detached: true, stdio: ["ignore", "pipe", "pipe"] });
   dev.stdout.on("data", (d) => (log += d)); dev.stderr.on("data", (d) => (log += d));
   for (let i = 0; i < 150; i++) { if (await fetch(BASE).then((r) => r.ok, () => false)) return; await sleep(200); }
@@ -104,6 +108,12 @@ try {
   }
   assert.equal((await fetch(BASE, { headers: { "if-none-match": home.headers.get("etag") } })).status, 304);
   assert.equal((await fetch(BASE + "/nope")).status, 404);
+
+  // The Mac download goes to the newest mac-v release, not to newer firmware; without the feed, to the release list.
+  assert.ok(html.includes('href="/download/mac"') && html.includes('href="https://github.com/syousif94/tinybot"'));
+  const mac = () => fetch(BASE + "/download/mac", { redirect: "manual" }).then((r) => [r.status, r.headers.get("location")]);
+  assert.deepEqual(await mac(), [302, "https://github.com/syousif94/tinybot/releases/download/mac-v1.2-202701010101/TinyBot-1.2.dmg"]);
+  feedDown = true; assert.deepEqual(await mac(), [302, "https://github.com/syousif94/tinybot/releases"]); feedDown = false;
 
   // Every item the page offers is one the Worker knows.
   const icon = await fetch(BASE + "/assets/icon.png"); assert.equal((await icon.arrayBuffer()).byteLength, statSync("public/assets/icon.png").size);

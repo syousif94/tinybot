@@ -15,6 +15,8 @@ export interface Env {
   STRIPE_SECRET_KEY?: string;
   /** Only set by the tests. */
   STRIPE_API_BASE?: string;
+  /** Only set by the tests. */
+  GITHUB_BASE?: string;
 }
 
 export const MINUTE = 60_000, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
