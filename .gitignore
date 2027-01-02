@@ -1,2 +1,3 @@
 .DS_Store
 .prod.vars
+/rs/target/

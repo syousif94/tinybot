@@ -70,5 +70,6 @@ npm run dev
 | --- | --- |
 | [`ios/`](ios/README.md) | The iPhone, iPad and Mac app, in Swift: mapping, navigation, remote control and the model editor |
 | [`esp32/`](esp32/README.md) | The board's firmware, in Rust, with wiring, Bluetooth and [HTTP API](esp32/API.md) docs |
+| [`rs/`](rs/README.md) | `tinybot-rs`, a Rust Bluetooth client library and command-line tool for the board, for Linux and macOS |
 | [`site/`](site/README.md) | [tinybot.sammyy.dev](https://tinybot.sammyy.dev), a Cloudflare Worker |
 | `scripts/` | The Mac release script |
